@@ -134,7 +134,7 @@ endif ()
 if (PATHFINDER_RUNTIME_SHADER_COMPLICATION)
     add_subdirectory("third_party/spirv-cross")
     add_subdirectory("third_party/glslang")
-    target_link_libraries(pathfinder PUBLIC spirv-cross glslang)
+    target_link_libraries(pathfinder PUBLIC spirv-cross-core spirv-cross-glsl spirv-cross-msl spirv-cross-util glslang glslang-default-resource-limits)
     target_compile_definitions(pathfinder PUBLIC PATHFINDER_USE_GLSLANG)
 endif ()
 
