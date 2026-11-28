@@ -13,7 +13,10 @@ public:
      * @param svg SVG file content, a copy by value is needed.
      * @param canvas Pathfinder Canvas.
      */
-    SvgScene(const std::string& svg, Canvas& canvas);
+    SvgScene(const std::string& svg,
+             Canvas& canvas,
+             const ColorU* target_color = nullptr,
+             const ColorU* replacement_color = nullptr);
 
     std::shared_ptr<Scene> get_scene() const;
 

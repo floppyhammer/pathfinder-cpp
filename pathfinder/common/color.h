@@ -60,15 +60,19 @@ struct ColorU {
 
     ColorU() = default;
 
-    explicit ColorU(uint32_t color);
-
     explicit ColorU(const ColorF& color);
 
     ColorU(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 
     ColorU(uint8_t r, uint8_t g, uint8_t b);
 
-    uint32_t to_u32() const;
+    static ColorU from_rgba(uint32_t color);
+    // 0xRRGGBBAA
+    uint32_t to_rgba() const;
+
+    static ColorU from_abgr(uint32_t color);
+    // 0xAABBGGRR
+    uint32_t to_abgr() const;
 
     ColorF to_f32() const;
 
@@ -97,15 +101,15 @@ struct ColorU {
     ColorU lerp(const ColorU& other, float t) const;
 
     bool operator==(const ColorU& rhs) const {
-        return to_u32() == rhs.to_u32();
+        return to_rgba() == rhs.to_rgba();
     }
 
     bool operator!=(const ColorU& rhs) const {
-        return to_u32() != rhs.to_u32();
+        return to_rgba() != rhs.to_rgba();
     }
 
     bool operator<(const ColorU& rhs) const {
-        return to_u32() < rhs.to_u32();
+        return to_rgba() < rhs.to_rgba();
     }
 
     static ColorU red() {

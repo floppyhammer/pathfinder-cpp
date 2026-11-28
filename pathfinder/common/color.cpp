@@ -4,16 +4,7 @@ namespace Pathfinder {
 
 // ColorU
 // --------------------
-ColorU::ColorU(uint32_t color) {
-    // Note that the order is reversed.
-    a_ = color >> 24u;
-    b_ = (color << 8u) >> 24u;
-    g_ = (color << 16u) >> 24u;
-    r_ = (color << 24u) >> 24u;
-}
-
 ColorU::ColorU(const ColorF& color) {
-    // Note that the order is reversed.
     a_ = static_cast<uint8_t>(color.a_ * 255.f);
     b_ = static_cast<uint8_t>(color.b_ * 255.f);
     g_ = static_cast<uint8_t>(color.g_ * 255.f);
@@ -24,10 +15,32 @@ ColorU::ColorU(uint8_t r, uint8_t g, uint8_t b, uint8_t a) : r_(r), g_(g), b_(b)
 
 ColorU::ColorU(uint8_t r, uint8_t g, uint8_t b) : r_(r), g_(g), b_(b), a_(255) {}
 
-uint32_t ColorU::to_u32() const {
+ColorU ColorU::from_rgba(uint32_t color) {
+    ColorU c;
+    c.r_ = (color >> 24u) & 0xFF;
+    c.g_ = (color >> 16u) & 0xFF;
+    c.b_ = (color >> 8u) & 0xFF;
+    c.a_ = color & 0xFF;
+    return c;
+}
+
+uint32_t ColorU::to_rgba() const {
     uint32_t rgba = (r_ << 24u) + (g_ << 16u) + (b_ << 8u) + a_;
 
     return rgba;
+}
+
+ColorU ColorU::from_abgr(uint32_t color) {
+    ColorU c;
+    c.a_ = (color >> 24u) & 0xFF;
+    c.b_ = (color >> 16u) & 0xFF;
+    c.g_ = (color >> 8u) & 0xFF;
+    c.r_ = color & 0xFF;
+    return c;
+}
+
+uint32_t ColorU::to_abgr() const {
+    return uint32_t(r_) | (uint32_t(g_) << 8u) | (uint32_t(b_) << 16u) | (uint32_t(a_) << 24u);
 }
 
 ColorF ColorU::to_f32() const {

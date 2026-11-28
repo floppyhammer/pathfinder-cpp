@@ -69,7 +69,7 @@ Paint convert_nsvg_paint(NSVGpaint nsvg_paint) {
         case NSVG_PAINT_NONE:
             break;
         case NSVG_PAINT_COLOR: {
-            paint = Paint::from_color(ColorU(nsvg_paint.color));
+            paint = Paint::from_color(ColorU::from_abgr(nsvg_paint.color));
         } break;
         case NSVG_PAINT_LINEAR_GRADIENT:
         case NSVG_PAINT_RADIAL_GRADIENT: {
@@ -113,7 +113,8 @@ Paint convert_nsvg_paint(NSVGpaint nsvg_paint) {
 
             // Get stops.
             for (int i = 0; i < nsvg_gradient->nstops; i++) {
-                gradient.add_color_stop(ColorU(nsvg_gradient->stops[i].color), nsvg_gradient->stops[i].offset);
+                gradient.add_color_stop(ColorU::from_abgr(nsvg_gradient->stops[i].color),
+                                        nsvg_gradient->stops[i].offset);
             }
 
             paint = Paint::from_gradient(gradient);
@@ -125,7 +126,10 @@ Paint convert_nsvg_paint(NSVGpaint nsvg_paint) {
     return paint;
 }
 
-SvgScene::SvgScene(const std::string &svg, Canvas &canvas) {
+SvgScene::SvgScene(const std::string &svg,
+                   Canvas &canvas,
+                   const ColorU *target_color,
+                   const ColorU *replacement_color) {
     // We use std::string instead of std::vector<char> here, otherwise NanoSVG occasionally crashes.
 
     if (svg.empty()) {
@@ -150,6 +154,24 @@ SvgScene::SvgScene(const std::string &svg, Canvas &canvas) {
         Logger::warn("NanoSVG loaded image is invalid!");
         nsvgDelete(image);
         return;
+    }
+
+    if (target_color && replacement_color) {
+        uint32_t repl_u32 = replacement_color->to_abgr();
+        for (NSVGshape *nsvg_shape = image->shapes; nsvg_shape != nullptr; nsvg_shape = nsvg_shape->next) {
+            if (nsvg_shape->fill.type == NSVG_PAINT_COLOR) {
+                ColorU c = ColorU::from_abgr(nsvg_shape->fill.color);
+                if (c.r_ == target_color->r_ && c.g_ == target_color->g_ && c.b_ == target_color->b_) {
+                    nsvg_shape->fill.color = repl_u32;
+                }
+            }
+            if (nsvg_shape->stroke.type == NSVG_PAINT_COLOR) {
+                ColorU c = ColorU::from_abgr(nsvg_shape->stroke.color);
+                if (c.r_ == target_color->r_ && c.g_ == target_color->g_ && c.b_ == target_color->b_) {
+                    nsvg_shape->stroke.color = repl_u32;
+                }
+            }
+        }
     }
 
     size_ = {image->width, image->height};
