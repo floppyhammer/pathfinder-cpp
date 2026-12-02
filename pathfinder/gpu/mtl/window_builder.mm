@@ -32,6 +32,18 @@ WindowBuilderMtl::WindowBuilderMtl(const Vec2I& logical_size) {
 }
 
 WindowBuilderMtl::~WindowBuilderMtl() {
+    for (auto& w : sub_windows_) {
+        if (w) {
+            w->destroy();
+        }
+    }
+    sub_windows_.clear();
+
+    if (primary_window_) {
+        primary_window_->destroy();
+        primary_window_.reset();
+    }
+
     if (mtl_device_) CFRelease((CFTypeRef)mtl_device_);
     if (mtl_cmd_queue_) CFRelease((CFTypeRef)mtl_cmd_queue_);
 
