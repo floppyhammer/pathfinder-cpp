@@ -51,6 +51,14 @@ public:
 
     void update_window_size(bool resized, Vec2I physical_size);
 
+    void set_user_pointer(void* pointer) {
+        user_pointer_ = pointer;
+    }
+
+    void* get_user_pointer() const {
+        return user_pointer_;
+    }
+
     uint8_t window_index{};
 
 protected:
@@ -66,6 +74,8 @@ protected:
 #ifndef __ANDROID__
     void* glfw_window_{};
 #endif
+
+    void* user_pointer_{};
 };
 
 } // namespace Pathfinder
