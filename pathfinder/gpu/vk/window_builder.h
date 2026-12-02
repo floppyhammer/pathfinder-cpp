@@ -74,6 +74,8 @@ public:
     VkDevice get_device() const;
 
 private:
+    void destroy_windows_and_swapchains();
+
     bool initialized_ = false;
 
     /// The graphics card that we'll end up selecting.

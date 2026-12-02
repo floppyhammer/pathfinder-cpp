@@ -83,6 +83,8 @@ WindowBuilderVk::WindowBuilderVk(ANativeWindow *native_window, const Vec2I &phys
 #endif
 
 WindowBuilderVk::~WindowBuilderVk() {
+    destroy_windows_and_swapchains();
+
     vkDestroyCommandPool(device_, command_pool_, nullptr);
 
     // Destroy the logical device.
@@ -100,13 +102,30 @@ WindowBuilderVk::~WindowBuilderVk() {
 }
 
 void WindowBuilderVk::stop_and_destroy_swapchains() {
+    destroy_windows_and_swapchains();
+}
+
+void WindowBuilderVk::destroy_windows_and_swapchains() {
     for (auto &w : sub_windows_) {
         // We need to destroy a window explicitly in case its smart pointer is held elsewhere.
-        w->destroy();
+        if (w) {
+            if (w->swapchain_) {
+                w->swapchain_->destroy();
+                w->swapchain_.reset();
+            }
+            w->destroy();
+        }
     }
+    sub_windows_.clear();
 
-    primary_window_->swapchain_->destroy();
-    primary_window_->destroy();
+    if (primary_window_) {
+        if (primary_window_->swapchain_) {
+            primary_window_->swapchain_->destroy();
+            primary_window_->swapchain_.reset();
+        }
+        primary_window_->destroy();
+        primary_window_.reset();
+    }
 }
 
 uint8_t WindowBuilderVk::create_window(const Vec2I &size, const std::string &title) {
