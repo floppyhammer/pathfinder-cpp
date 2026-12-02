@@ -46,7 +46,6 @@ struct ColorF {
     }
 
     ColorF operator*(float alpha) const {
-        alpha = clamp(alpha, 0.0f, 1.0f);
         return {r_ * alpha, g_ * alpha, b_ * alpha, a_ * alpha};
     }
 };
@@ -83,15 +82,14 @@ struct ColorU {
     }
 
     ColorU apply_alpha(float alpha) const {
-        alpha = clamp(alpha, 0.0f, 1.0f);
-        auto new_color = *this;
-        new_color.a_ *= alpha;
-        return ColorU(new_color);
+        ColorF f = this->to_f32();
+        f.a_ *= alpha;
+        return ColorU(f);
     }
 
     ColorU apply_value(float value) const {
-        auto new_color = this->to_f32() * value;
-        return ColorU(new_color);
+        ColorF f = this->to_f32();
+        return ColorU(ColorF{f.r_ * value, f.g_ * value, f.b_ * value, f.a_});
     }
 
     bool is_opaque() const;
