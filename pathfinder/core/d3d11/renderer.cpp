@@ -319,10 +319,24 @@ void RendererD3D11::draw(const std::shared_ptr<SceneBuilder> &_scene_builder, bo
     {
         auto &prepare_batches = scene_builder->clip_batches_d3d11->prepare_batches;
 
-        for (auto iter = prepare_batches.rbegin(); iter != prepare_batches.rend(); ++iter) {
-            if (iter->path_count > 0) {
-                prepare_tiles(*iter);
+        if (!prepare_batches.empty()) {
+            Vec2I max_clip_viewport_size = dest_texture->get_size();
+            for (const auto &batch : scene_builder->tile_batches) {
+                if (batch.render_target_id && batch.tile_batch_data.clipped_path_info) {
+                    auto rt_size = get_render_target(*batch.render_target_id).texture->get_size();
+                    max_clip_viewport_size.x = std::max(max_clip_viewport_size.x, rt_size.x);
+                    max_clip_viewport_size.y = std::max(max_clip_viewport_size.y, rt_size.y);
+                }
             }
+            clip_viewport_size_override = std::make_shared<Vec2I>(max_clip_viewport_size);
+
+            for (auto iter = prepare_batches.rbegin(); iter != prepare_batches.rend(); ++iter) {
+                if (iter->path_count > 0) {
+                    prepare_tiles(*iter);
+                }
+            }
+
+            clip_viewport_size_override = nullptr;
         }
     }
 
@@ -352,6 +366,10 @@ void RendererD3D11::upload_scene(SegmentsD3D11 &draw_segments, SegmentsD3D11 &cl
 void RendererD3D11::prepare_and_draw_tiles(DrawTileBatchD3D11 &batch) {
     auto tile_batch_id = batch.tile_batch_data.batch_id;
 
+    // Switch active render target before prepare_tiles so tile buffers match the target viewport.
+    current_render_target_texture =
+        batch.render_target_id ? get_render_target(*batch.render_target_id).texture : nullptr;
+
     prepare_tiles(batch.tile_batch_data);
 
     auto &batch_info = tile_batch_info[tile_batch_id];
@@ -360,6 +378,8 @@ void RendererD3D11::prepare_and_draw_tiles(DrawTileBatchD3D11 &batch) {
                batch_info.first_tile_map_buffer_id,
                batch.render_target_id,
                batch.color_texture_info);
+
+    current_render_target_texture = nullptr;
 }
 
 void RendererD3D11::draw_tiles(uint64_t tiles_d3d11_buffer_id,
@@ -447,23 +467,18 @@ void RendererD3D11::draw_tiles(uint64_t tiles_d3d11_buffer_id,
     queue->submit(encoder, fence);
 }
 
-Vec2I RendererD3D11::tile_size() const {
-    auto temp = dest_texture->get_size() + Vec2I(TILE_WIDTH - 1, TILE_HEIGHT - 1);
-    return {temp.x / TILE_WIDTH, temp.y / TILE_HEIGHT};
-}
-
 uint64_t RendererD3D11::allocate_z_buffer() {
     // This includes the fill indirect draw params because some devices limit the number of
     // SSBOs to 8 (#373).
     // Add FILL_INDIRECT_DRAW_PARAMS_SIZE in case tile size is zero.
-    auto size = tile_size().area() + FILL_INDIRECT_DRAW_PARAMS_SIZE;
+    auto size = framebuffer_tile_size().area() + FILL_INDIRECT_DRAW_PARAMS_SIZE;
     auto buffer_id = allocator->allocate_buffer(size * sizeof(int32_t), BufferType::Storage, "z buffer");
 
     return buffer_id;
 }
 
 uint64_t RendererD3D11::allocate_first_tile_map() {
-    auto size = tile_size().area();
+    auto size = framebuffer_tile_size().area();
     auto buffer_id =
         allocator->allocate_buffer(size * sizeof(FirstTileD3D11), BufferType::Storage, "first tile map buffer");
 
@@ -867,8 +882,8 @@ PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
 
     // Upload data to buffers.
     // TODO(pcwalton): Zero out the Z-buffer on GPU?
-    auto z_buffer_size = tile_size();
-    auto tile_area = z_buffer_size.area();
+    auto framebuffer_tile_size0 = framebuffer_tile_size();
+    auto tile_area = framebuffer_tile_size0.area();
     auto z_buffer_data = std::vector<int32_t>(tile_area, 0);
 
     // Fill zeros in the Z buffer. Note the offset for the fill indirect params.
@@ -883,7 +898,6 @@ PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
     encoder->write_buffer(first_tile_map_buffer, 0, tile_area * sizeof(FirstTileD3D11), first_tile_map.data());
 
     // Update uniform buffers.
-    auto framebuffer_tile_size0 = framebuffer_tile_size();
     std::array<int32_t, 4> ubo_data = {(int32_t)framebuffer_tile_size0.x,
                                        (int32_t)framebuffer_tile_size0.y,
                                        (int32_t)column_count,
@@ -952,8 +966,18 @@ PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
     return {Range(alpha_tile_start, alpha_tile_end)};
 }
 
-Vec2I RendererD3D11::framebuffer_tile_size() {
-    return pixel_size_to_tile_size(dest_texture->get_size());
+RectI RendererD3D11::draw_viewport() const {
+    if (clip_viewport_size_override) {
+        return RectI(Vec2I(), *clip_viewport_size_override);
+    }
+    if (current_render_target_texture) {
+        return RectI(Vec2I(), current_render_target_texture->get_size());
+    }
+    return RectI(Vec2I(), dest_texture->get_size());
+}
+
+Vec2I RendererD3D11::framebuffer_tile_size() const {
+    return pixel_size_to_tile_size(draw_viewport().size());
 }
 
 void RendererD3D11::draw_fills(FillBufferInfoD3D11 &fill_storage_info,

@@ -178,9 +178,9 @@ private:
     PropagateMetadataBufferIDsD3D11 upload_propagate_metadata(std::vector<PropagateMetadataD3D11> &propagate_metadata,
                                                               std::vector<BackdropInfoD3D11> &backdrops);
 
-    Vec2I tile_size() const;
+    RectI draw_viewport() const;
 
-    Vec2I framebuffer_tile_size();
+    Vec2I framebuffer_tile_size() const;
 
     void free_tile_batch_buffers();
 
@@ -191,6 +191,12 @@ private:
 private:
     // Unlike D3D9, we only need mask/dest textures instead of mask/dest framebuffers.
     std::shared_ptr<Texture> dest_texture;
+
+    /// Currently active offscreen render target texture, or nullptr when drawing to dest_texture.
+    std::shared_ptr<Texture> current_render_target_texture;
+
+    /// Optional viewport size override (used when preparing clip tiles that span larger render targets).
+    std::shared_ptr<Vec2I> clip_viewport_size_override;
 
     std::shared_ptr<ComputePipeline> bound_pipeline, dice_pipeline, bin_pipeline, propagate_pipeline, sort_pipeline,
         fill_pipeline, tile_pipeline;
