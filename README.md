@@ -9,7 +9,7 @@ A high-performance, GPU-accelerated 2D vector graphics library, ported from the 
 of [Pathfinder 3](https://github.com/servo/pathfinder). This version brings the power of massivly parallel vector
 rasterization to the C++ ecosystem, with native **Vulkan**, **OpenGL**, and **Metal** backends.
 
-## 🚀 Key Features
+## Key Features
 
 * **Massively Parallel Rasterization**: Leverages the GPU to rasterize complex vector scenes at high speeds.
 * **Dual Rendering Strategies**:
@@ -20,7 +20,7 @@ rasterization to the C++ ecosystem, with native **Vulkan**, **OpenGL**, and **Me
 * **Advanced Effects**: Native support for shadows, blurs, gradients, and complex clipping paths.
 * **Cross-Platform**: Designed for Windows, Linux, macOS, Android, and Web (Wasm).
 
-## 🛠 Supported Backends
+## Supported Backends
 
 | Backend            | Hybrid Mode | GPU-Driven Mode | Notes                                               |
 |:-------------------|:-----------:|:---------------:|:----------------------------------------------------|
@@ -31,7 +31,7 @@ rasterization to the C++ ecosystem, with native **Vulkan**, **OpenGL**, and **Me
 | **OpenGL ES 3.0**  |      ✅      |        ❌        | Compatibility mode                                  |
 | **WebGL2**         |      ✅      |        ❌        | Web target                                          |
 
-## 📦 Getting Started
+## Getting Started
 
 ### Prerequisites
 
@@ -49,7 +49,7 @@ cmake ..
 make
 ```
 
-## 🎮 Demos
+## Demos
 
 ### Windows / Linux / macOS
 
@@ -69,6 +69,6 @@ The native demo uses a common application framework.
 2. Run `./build_wasm.sh`.
 3. Run `./demo/web/serve.sh` and visit `http://127.0.0.1:8000`.
 
-## 📜 Acknowledgments
+## Acknowledgments
 
 This project is a port of the [Pathfinder](https://github.com/servo/pathfinder) engine developed by the Servo project.
