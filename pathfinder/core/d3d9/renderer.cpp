@@ -355,14 +355,16 @@ void RendererD3D9::draw(const std::shared_ptr<SceneBuilder> &_scene_builder, boo
         alpha_tile_count = std::max(alpha_tile_count, fill.link + 1);
     }
 
-    reallocate_alpha_tile_pages_if_necessary();
-
+    // Begin the frame before any allocation or free, so that objects freed during this frame
+    // (e.g. the old mask texture) are not recycled immediately while previous frames may still use them.
     uint32_t current_frame_index = device->get_current_frame_index();
     if (current_frame_index != last_frame_index) {
         allocator->begin_frame();
         tile_batch_idx = 0;
         last_frame_index = current_frame_index;
     }
+
+    reallocate_alpha_tile_pages_if_necessary();
 
     auto encoder = device->create_command_encoder("upload & draw fills, tiles");
 
