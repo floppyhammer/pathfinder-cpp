@@ -1,5 +1,7 @@
 #include "canvas.h"
 
+#include <cmath>
+
 #include "../common/io.h"
 #include "../common/logger.h"
 #include "../common/timestamp.h"
@@ -298,8 +300,21 @@ void Canvas::stroke_path(Path2d &path2d) {
         auto outline = path2d.into_outline();
 
         // Do dash before converting stroke to fill.
-        if (!current_state.line_dash.empty()) {
-            auto dasher = OutlineDash(outline, current_state.line_dash, 0);
+        // Invalid patterns (negative, non-finite, or all zero) are ignored, as in the canvas spec.
+        bool dash_valid = !current_state.line_dash.empty();
+        float dash_total = 0;
+        for (float d : current_state.line_dash) {
+            if (!std::isfinite(d) || d < 0) {
+                dash_valid = false;
+            }
+            dash_total += d;
+        }
+        if (!(dash_total > 0) || !std::isfinite(dash_total)) {
+            dash_valid = false;
+        }
+
+        if (dash_valid) {
+            auto dasher = OutlineDash(outline, current_state.line_dash, current_state.line_dash_offset);
             dasher.dash();
             outline = dasher.into_outline();
         }
