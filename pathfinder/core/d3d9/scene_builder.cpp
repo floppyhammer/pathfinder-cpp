@@ -1,7 +1,9 @@
 #include "scene_builder.h"
 
+#include <atomic>
 #include <thread>
 
+#include "../../common/logger.h"
 #include "../../common/timestamp.h"
 #include "../scene.h"
 #include "renderer.h"
@@ -205,13 +207,24 @@ BuiltPath SceneBuilderD3D9::build_clip_path_on_cpu(const PathBuildParams &params
     TilingPathInfo tiling_path_info;
     tiling_path_info.type = TilingPathInfo::Type::Clip;
 
+    // The D3D9 pipeline can only apply one clip path per draw path. A clip path that itself has a parent clip
+    // (nested clip) is not supported: the parent is ignored, i.e. only the innermost clip takes effect.
+    // We must not forward the parent id to the tiler, since no built clip paths are available here
+    // (they are being built in parallel), which used to cause an out-of-bounds access.
+    if (path_object.clip_path) {
+        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
+        if (!warned.test_and_set()) {
+            Logger::warn("Nested clip paths are not supported in D3D9 mode. Only the innermost clip is applied.");
+        }
+    }
+
     // Create a tiler for the clip path.
     Tiler tiler(*this,
                 path_id,
                 path_object.outline,
                 path_object.fill_rule,
                 params.view_box,
-                path_object.clip_path,
+                nullptr,
                 {},
                 tiling_path_info);
 

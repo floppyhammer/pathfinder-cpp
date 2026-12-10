@@ -335,8 +335,12 @@ Tiler::Tiler(SceneBuilderD3D9 &_scene_builder,
     auto bounds = outline.bounds.intersection(view_box);
 
     if (clip_path_id) {
-        // Reference the built clip path instead of copying its whole tile map.
-        clip_path = &built_clip_paths[*clip_path_id];
+        if (*clip_path_id < built_clip_paths.size()) {
+            // Reference the built clip path instead of copying its whole tile map.
+            clip_path = &built_clip_paths[*clip_path_id];
+        } else {
+            Logger::error("Clip path id is out of range, the clip is ignored!");
+        }
     }
 
     // Create an object builder.
