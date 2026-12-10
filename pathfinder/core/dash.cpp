@@ -7,11 +7,28 @@
 namespace Pathfinder {
 
 DashState::DashState(const std::vector<float> &_dashes, float _offset) : dashes(_dashes) {
+    // Per the canvas spec, an odd-length pattern is repeated to make it even.
+    if (dashes.size() % 2 == 1) {
+        dashes.insert(dashes.end(), _dashes.begin(), _dashes.end());
+    }
+
     float total = 0;
-    for (auto &n : _dashes) {
+    for (auto &n : dashes) {
         total += n;
     }
+
+    // Callers must reject invalid patterns (see is_valid_dash_pattern), but never divide by zero here.
+    if (!(total > FLOAT_EPSILON) || !std::isfinite(total)) {
+        dashes = {1.0f, 0.0f};
+        total = 1.0f;
+    }
+
     _offset = fmod(_offset, total);
+
+    // Wrap negative offsets into [0, total).
+    if (_offset < 0) {
+        _offset += total;
+    }
 
     current_dash_index = 0;
     while (current_dash_index < dashes.size()) {
