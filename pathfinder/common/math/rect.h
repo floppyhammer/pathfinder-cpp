@@ -187,12 +187,12 @@ struct Rect {
     }
 
     // The containment check is a bit different for int and float.
-    bool contains_point(const Vec2F &point) {
+    bool contains_point(const Vec2F &point) const {
         // self.origin <= point && point <= self.lower_right
         return (left <= point.x && point.x <= right && top <= point.y && point.y <= bottom);
     }
 
-    bool contains_point(const Vec2I &point) {
+    bool contains_point(const Vec2I &point) const {
         // self.origin <= point && point <= self.lower_right - 1
         return (left <= point.x && point.x <= right - 1 && top <= point.y && point.y <= bottom - 1);
     }

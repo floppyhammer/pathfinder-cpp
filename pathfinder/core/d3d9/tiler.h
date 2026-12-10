@@ -29,7 +29,8 @@ private:
 
     Outline outline;
 
-    std::shared_ptr<BuiltPath> clip_path; // Optional
+    // Optional. Points into the caller's built clip paths, which must outlive the tiler.
+    const BuiltPath* clip_path = nullptr;
 
     /// Process all paths of the attached shape.
     void generate_fills();

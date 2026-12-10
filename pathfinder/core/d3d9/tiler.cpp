@@ -335,7 +335,8 @@ Tiler::Tiler(SceneBuilderD3D9 &_scene_builder,
     auto bounds = outline.bounds.intersection(view_box);
 
     if (clip_path_id) {
-        clip_path = std::make_shared<BuiltPath>(built_clip_paths[*clip_path_id]);
+        // Reference the built clip path instead of copying its whole tile map.
+        clip_path = &built_clip_paths[*clip_path_id];
     }
 
     // Create an object builder.

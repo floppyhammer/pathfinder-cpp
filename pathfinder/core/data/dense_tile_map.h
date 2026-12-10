@@ -72,6 +72,13 @@ struct DenseTileMap {
         return nullptr;
     }
 
+    const T *get(const Vec2I &coords) const {
+        if (rect.contains_point(coords)) {
+            return &data[coords_to_index_unchecked(coords)];
+        }
+        return nullptr;
+    }
+
     /// A safe call to find index by coordinates.
     std::shared_ptr<size_t> coords_to_index(const Vec2I &coords) {
         if (rect.contains_point(coords)) {
