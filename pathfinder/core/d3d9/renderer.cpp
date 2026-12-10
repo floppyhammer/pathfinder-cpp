@@ -366,16 +366,17 @@ void RendererD3D9::draw(const std::shared_ptr<SceneBuilder> &_scene_builder, boo
 
     auto encoder = device->create_command_encoder("upload & draw fills, tiles");
 
-    uint64_t *fill_vertex_buffer_id = nullptr;
+    bool has_fills = false;
+    uint64_t fill_vertex_buffer_id = 0;
 
     // No fills to draw.
     if (!scene_builder->pending_fills.empty()) {
         // Upload fills to buffer.
-        fill_vertex_buffer_id = new uint64_t;
-        *fill_vertex_buffer_id = upload_fills(scene_builder->pending_fills, encoder);
+        has_fills = true;
+        fill_vertex_buffer_id = upload_fills(scene_builder->pending_fills, encoder);
 
         // We can do fill drawing as soon as the fill vertex buffer is ready.
-        draw_fills(*fill_vertex_buffer_id, scene_builder->pending_fills.size(), encoder);
+        draw_fills(fill_vertex_buffer_id, scene_builder->pending_fills.size(), encoder);
     }
 
     upload_and_draw_tiles(scene_builder->tile_batches, encoder);
@@ -383,8 +384,8 @@ void RendererD3D9::draw(const std::shared_ptr<SceneBuilder> &_scene_builder, boo
     queue->submit(encoder, nullptr);
 
     // Clean up.
-    if (fill_vertex_buffer_id) {
-        allocator->free_buffer(*fill_vertex_buffer_id);
+    if (has_fills) {
+        allocator->free_buffer(fill_vertex_buffer_id);
     }
 
     for (auto tile_vertex_buffer_id : tile_vertex_buffer_ids) {
