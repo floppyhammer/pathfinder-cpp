@@ -52,6 +52,44 @@ std::shared_ptr<Texture> DeviceGl::wrap_texture(uint32_t external_gl_id, const T
     return texture_gl;
 }
 
+#ifdef PATHFINDER_USE_AHB
+void DeviceGl::create_texture_with_ahardware_buffer(AHardwareBuffer *android_hardware_buffer,
+                                                  int width,
+                                                  int height,
+                                                  std::shared_ptr<Texture> &output_texture) {
+    const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+    if (!extensions || strstr(extensions, "GL_OES_EGL_image_external") == nullptr) {
+        Logger::error("GL_OES_EGL_image_external is not supported!");
+        return;
+    }
+
+    assert(android_hardware_buffer != nullptr);
+
+    EGLClientBuffer native_buffer = eglGetNativeClientBufferANDROID(android_hardware_buffer);
+    auto egl_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    auto egl_image = eglCreateImageKHR(egl_display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, native_buffer, 0);
+
+    GLuint ext_texture = 0;
+    glGenTextures(1, &ext_texture);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, ext_texture);
+    glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, static_cast<GLeglImageOES>(egl_image));
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+
+    gl_check_error("glEGLImageTargetTexture2DOES");
+
+    TextureDescriptor descriptor{};
+    descriptor.size = {width, height};
+    descriptor.format = TextureFormat::Rgba8Unorm;
+
+    auto gl_texture = std::shared_ptr<TextureGl>(new TextureGl(ext_texture, descriptor));
+    gl_texture->wrapped = false;
+    gl_texture->target_ = GL_TEXTURE_EXTERNAL_OES;
+    gl_texture->egl_image_ = egl_image;
+
+    output_texture = gl_texture;
+}
+#endif
+
 std::shared_ptr<Sampler> DeviceGl::create_sampler(SamplerDescriptor descriptor) {
     return std::shared_ptr<SamplerGl>(new SamplerGl(descriptor));
 }

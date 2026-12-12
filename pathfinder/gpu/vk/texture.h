@@ -33,6 +33,9 @@ public:
 
     VkDeviceMemory get_vk_device_memory() const;
 
+    /// Returns the total allocated device memory size in bytes (needed for external memory import such as CUDA).
+    size_t get_vk_memory_size() const;
+
     VmaAllocation get_vma_allocation() const;
 
 private:
@@ -69,6 +72,11 @@ class SamplerVk : public Sampler {
 public:
     ~SamplerVk() override {
         vkDestroySampler(vk_device_, vk_sampler_, nullptr);
+#ifdef PATHFINDER_USE_AHB
+        if (ycbcr_conversion_) {
+            vkDestroySamplerYcbcrConversion(vk_device_, ycbcr_conversion_, nullptr);
+        }
+#endif
     }
 
     VkSampler get_sampler() const {
@@ -84,6 +92,11 @@ private:
     VkSampler vk_sampler_{};
 
     VkDevice vk_device_{};
+
+#ifdef PATHFINDER_USE_AHB
+    /// Owned YCbCr conversion handle when sampling external Android HardwareBuffer YUV formats.
+    VkSamplerYcbcrConversion ycbcr_conversion_{VK_NULL_HANDLE};
+#endif
 };
 
 } // namespace Pathfinder

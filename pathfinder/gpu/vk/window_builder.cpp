@@ -203,7 +203,11 @@ void WindowBuilderVk::create_instance() {
     app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
     app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+#if defined(PATHFINDER_USE_CUDA) || defined(PATHFINDER_USE_AHB)
+    app_info.apiVersion = VK_API_VERSION_1_1;
+#else
     app_info.apiVersion = VK_API_VERSION_1_0;
+#endif
 
     // Structure specifying parameters of a new instance.
     VkInstanceCreateInfo instance_info{};
@@ -430,6 +434,10 @@ std::vector<const char *> WindowBuilderVk::get_required_instance_extensions() {
     extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
 #endif
 
+#if defined(PATHFINDER_USE_CUDA) && !defined(__ANDROID__)
+    extensions.push_back(VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME);
+#endif
+
     return extensions;
 }
 
@@ -479,12 +487,24 @@ void WindowBuilderVk::create_logical_device(VkSurfaceKHR surface) {
         queue_create_infos.push_back(queue_create_info);
     }
 
+#ifdef PATHFINDER_USE_AHB
+    VkPhysicalDeviceFeatures2 device_features2{};
+    device_features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    device_features2.features.samplerAnisotropy = VK_TRUE;
+
+    VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr_features{};
+    ycbcr_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES;
+    ycbcr_features.samplerYcbcrConversion = VK_TRUE;
+
+    device_features2.pNext = &ycbcr_features;
+#else
     // Structure describing the fine-grained features that can be supported by an implementation.
     VkPhysicalDeviceFeatures device_features{};
     // Specifies whether anisotropic filtering is supported.
     // If this feature is not enabled, the anisotropyEnable member of the VkSamplerCreateInfo structure must be
     // VK_FALSE.
     device_features.samplerAnisotropy = VK_TRUE;
+#endif
 
     VkDeviceCreateInfo create_info{};
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -492,7 +512,12 @@ void WindowBuilderVk::create_logical_device(VkSurfaceKHR surface) {
     create_info.queueCreateInfoCount = static_cast<uint32_t>(queue_create_infos.size());
     create_info.pQueueCreateInfos = queue_create_infos.data();
 
+#ifdef PATHFINDER_USE_AHB
+    create_info.pNext = &device_features2;
+    create_info.pEnabledFeatures = nullptr;
+#else
     create_info.pEnabledFeatures = &device_features;
+#endif
 
     // Specify needed device extensions.
     create_info.enabledExtensionCount = static_cast<uint32_t>(DEVICE_EXTENSIONS.size());
@@ -505,6 +530,8 @@ void WindowBuilderVk::create_logical_device(VkSurfaceKHR surface) {
 
     // A logical device is created as a connection to a physical device.
     VK_CHECK_RESULT(vkCreateDevice(physical_device_, &create_info, nullptr, &device_))
+
+    volkLoadDevice(device_);
 
     // Get a queue handle from a device.
     vkGetDeviceQueue(device_, *qf_indices.graphics_family, 0, &graphics_queue_);

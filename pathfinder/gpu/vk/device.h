@@ -6,6 +6,10 @@
 #include "render_pass.h"
 #include "vma_header.h"
 
+#ifdef PATHFINDER_USE_AHB
+#include <android/hardware_buffer.h>
+#endif
+
 namespace Pathfinder {
 class Fence;
 
@@ -118,6 +122,27 @@ public:
 
     void set_debug_label(const std::shared_ptr<Buffer> &buffer, const std::string &label) override;
 
+#ifdef PATHFINDER_USE_CUDA
+    /// Exports an opaque POSIX file descriptor for a Vulkan device memory object so CUDA can import it.
+    int get_memory_handle(VkDeviceMemory memory);
+
+    /// Creates a Vulkan buffer backed by exportable external memory for CUDA interoperability.
+    std::shared_ptr<Buffer> create_external_buffer_cuda(const BufferDescriptor &desc, const std::string &label = "");
+
+    /// Creates a Vulkan 2D texture backed by exportable external memory for CUDA interoperability.
+    std::shared_ptr<Texture> create_external_texture_cuda(const TextureDescriptor &desc, const std::string &label = "");
+#endif
+
+#ifdef PATHFINDER_USE_AHB
+    /// Imports an Android AHardwareBuffer as a Vulkan texture (and creates a YCbCr sampler if needed).
+    void create_texture_with_ahardware_buffer(AHardwareBuffer *android_hardware_buffer,
+                                              std::shared_ptr<Texture> &output_texture,
+                                              std::shared_ptr<Sampler> &output_sampler);
+
+    /// Exports the Vulkan device memory backing a texture as an Android AHardwareBuffer.
+    AHardwareBuffer *export_texture_as_ahardware_buffer(const std::shared_ptr<Texture> &texture);
+#endif
+
 private:
     VkInstance vk_instance_{};
 
@@ -165,6 +190,35 @@ private:
                               VkImage image,
                               uint32_t width,
                               uint32_t height) const;
+
+#ifdef PATHFINDER_USE_CUDA
+    void create_vk_buffer_external_cuda(VkDeviceSize size,
+                                        VkBufferUsageFlags usage,
+                                        VkMemoryPropertyFlags properties,
+                                        VkBuffer &buffer,
+                                        VkDeviceMemory &buffer_memory);
+
+    void create_vk_image_external_cuda(uint32_t width,
+                                       uint32_t height,
+                                       VkFormat format,
+                                       VkImageTiling tiling,
+                                       VkImageUsageFlags usage,
+                                       VkMemoryPropertyFlags properties,
+                                       VkImage &image,
+                                       VkDeviceMemory &image_memory,
+                                       size_t &mem_size) const;
+#endif
+
+#ifdef PATHFINDER_USE_AHB
+    void create_vk_image_external_android(uint32_t width,
+                                          uint32_t height,
+                                          VkAndroidHardwareBufferFormatPropertiesANDROID &format_info,
+                                          VkAndroidHardwareBufferPropertiesANDROID &properties_info,
+                                          VkImageUsageFlags usage,
+                                          VkImage &image,
+                                          VkDeviceMemory &image_memory,
+                                          AHardwareBuffer *android_hardware_buffer);
+#endif
 };
 
 } // namespace Pathfinder

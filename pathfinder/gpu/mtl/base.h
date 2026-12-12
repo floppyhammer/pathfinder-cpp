@@ -31,6 +31,8 @@ inline MTLPixelFormat to_mtl_pixel_format(const TextureFormat tf) {
         case TextureFormat::Rgba16Float: {
             return MTLPixelFormatRGBA16Float;
         }
+        default:
+            abort();
     }
 }
 

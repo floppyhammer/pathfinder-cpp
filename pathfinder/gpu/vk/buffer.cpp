@@ -19,6 +19,15 @@ BufferVk::~BufferVk() {
         vmaDestroyBuffer(vma_allocator_, vk_buffer_, vma_allocation_);
         vk_buffer_ = VK_NULL_HANDLE;
         vma_allocation_ = VK_NULL_HANDLE;
+    } else if (vk_device_) {
+        if (vk_buffer_) {
+            vkDestroyBuffer(vk_device_, vk_buffer_, nullptr);
+            vk_buffer_ = VK_NULL_HANDLE;
+        }
+        if (vk_device_memory_) {
+            vkFreeMemory(vk_device_, vk_device_memory_, nullptr);
+            vk_device_memory_ = VK_NULL_HANDLE;
+        }
     }
 }
 
@@ -27,6 +36,9 @@ VkBuffer BufferVk::get_vk_buffer() {
 }
 
 VkDeviceMemory BufferVk::get_vk_device_memory() {
+    if (vk_device_memory_) {
+        return vk_device_memory_;
+    }
     if (!vma_allocator_ || !vma_allocation_) {
         return VK_NULL_HANDLE;
     }

@@ -19,11 +19,20 @@ TextureVk::~TextureVk() {
         vk_image_view_ = VK_NULL_HANDLE;
     }
 
-    // Destroy image and free memory using VMA
+    // Destroy image and free memory using VMA or raw Vulkan memory.
     if (vma_allocator_ && vk_image_ && vma_allocation_) {
         vmaDestroyImage(vma_allocator_, vk_image_, vma_allocation_);
         vk_image_ = VK_NULL_HANDLE;
         vma_allocation_ = VK_NULL_HANDLE;
+    } else if (vk_device_) {
+        if (vk_image_) {
+            vkDestroyImage(vk_device_, vk_image_, nullptr);
+            vk_image_ = VK_NULL_HANDLE;
+        }
+        if (vk_image_memory_) {
+            vkFreeMemory(vk_device_, vk_image_memory_, nullptr);
+            vk_image_memory_ = VK_NULL_HANDLE;
+        }
     }
 }
 
@@ -71,6 +80,10 @@ VkDeviceMemory TextureVk::get_vk_device_memory() const {
     VmaAllocationInfo info{};
     vmaGetAllocationInfo(vma_allocator_, vma_allocation_, &info);
     return info.deviceMemory;
+}
+
+size_t TextureVk::get_vk_memory_size() const {
+    return memory_size_;
 }
 
 VmaAllocation TextureVk::get_vma_allocation() const {

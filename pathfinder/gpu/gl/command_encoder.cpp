@@ -182,7 +182,7 @@ bool CommandEncoderGl::prepare() {
                             auto texture_gl = static_cast<TextureGl *>(descriptor.texture.get());
 
                             glActiveTexture(GL_TEXTURE0 + binding_point);
-                            glBindTexture(GL_TEXTURE_2D, texture_gl->get_texture_id());
+                            glBindTexture(texture_gl->get_target(), texture_gl->get_texture_id());
 
                             // Set sampler.
                             auto sampler_gl = static_cast<SamplerGl *>(descriptor.sampler.get());

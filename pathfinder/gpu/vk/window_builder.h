@@ -16,12 +16,24 @@ const std::vector<const char *> VALIDATION_LAYERS = {"VK_LAYER_KHRONOS_validatio
 /// List of required device extensions.
 const std::vector<const char *> DEVICE_EXTENSIONS = {
     VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+#ifdef PATHFINDER_USE_CUDA
+    VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
+#endif
+#ifdef PATHFINDER_USE_AHB
+    VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
+    VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+    VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
+#endif
 };
 
 const std::vector<const char *> INSTANCE_EXTENSIONS = {
     "VK_KHR_surface",
 #ifdef __ANDROID__
     "VK_KHR_android_surface",
+#endif
+#if defined(PATHFINDER_USE_CUDA) || defined(PATHFINDER_USE_AHB)
+    VK_KHR_EXTERNAL_MEMORY_CAPABILITIES_EXTENSION_NAME,
 #endif
 };
 

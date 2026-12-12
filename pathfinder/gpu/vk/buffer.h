@@ -36,6 +36,8 @@ private:
     VkBuffer vk_buffer_{VK_NULL_HANDLE};
     VmaAllocation vma_allocation_{VK_NULL_HANDLE};
     VmaAllocator vma_allocator_{VK_NULL_HANDLE};
+    /// Raw device memory used for externally exportable allocations (e.g. CUDA interop) instead of VMA.
+    VkDeviceMemory vk_device_memory_{VK_NULL_HANDLE};
     VkDevice vk_device_{VK_NULL_HANDLE};
 
     void* mapped_ptr_ = nullptr;

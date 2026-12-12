@@ -8,6 +8,13 @@
 #include "command_encoder.h"
 #include "texture.h"
 
+#ifdef PATHFINDER_USE_AHB
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2ext.h>
+#include <android/hardware_buffer.h>
+#endif
+
 namespace Pathfinder {
 
 class DeviceGl : public Device {
@@ -23,6 +30,14 @@ public:
     std::shared_ptr<Texture> create_texture(const TextureDescriptor &desc, const std::string &label) override;
 
     std::shared_ptr<Texture> wrap_texture(uint32_t external_gl_id, const TextureDescriptor &desc);
+
+#ifdef PATHFINDER_USE_AHB
+    /// Imports an Android AHardwareBuffer into an external GLES texture (GL_TEXTURE_EXTERNAL_OES) via EGLImageKHR.
+    void create_texture_with_ahardware_buffer(AHardwareBuffer *android_hardware_buffer,
+                                              int width,
+                                              int height,
+                                              std::shared_ptr<Texture> &output_texture);
+#endif
 
     std::shared_ptr<Sampler> create_sampler(SamplerDescriptor descriptor) override;
 

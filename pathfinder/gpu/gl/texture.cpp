@@ -46,6 +46,15 @@ TextureGl::~TextureGl() {
     if (wrapped) {
         return;
     }
+
+#ifdef PATHFINDER_USE_AHB
+    if (egl_image_ != EGL_NO_IMAGE_KHR) {
+        auto egl_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        eglDestroyImageKHR(egl_display, egl_image_);
+        egl_image_ = EGL_NO_IMAGE_KHR;
+    }
+#endif
+
     glDeleteTextures(1, &gl_id_);
 
     if (pbo_id_ > 0) {
@@ -55,6 +64,10 @@ TextureGl::~TextureGl() {
 
 uint32_t TextureGl::get_texture_id() const {
     return gl_id_;
+}
+
+uint32_t TextureGl::get_target() const {
+    return target_;
 }
 
 uint32_t TextureGl::get_pbo_id() const {

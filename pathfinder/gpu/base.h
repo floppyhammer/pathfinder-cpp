@@ -25,6 +25,8 @@ enum class TextureFormat {
     Rgba8Srgb,
     Bgra8Srgb,
     Rgba16Float,
+    /// Opaque format for externally imported textures (e.g. Android AHardwareBuffer YCbCr).
+    External,
 };
 
 enum class TextureLayout {

@@ -110,6 +110,9 @@ std::shared_ptr<DescriptorSetLayout> DeviceVk::create_descriptor_set_layout(
     VkDescriptorSetLayout vk_ds_layout;
 
     std::vector<VkDescriptorSetLayoutBinding> bindings;
+    // Keep VkSampler handles in a pre-reserved vector so pImmutableSamplers pointers remain valid.
+    std::vector<VkSampler> immutable_samplers;
+    immutable_samplers.reserve(descriptors.size());
 
     for (auto &d : descriptors) {
         VkDescriptorSetLayoutBinding binding;
@@ -118,6 +121,13 @@ std::shared_ptr<DescriptorSetLayout> DeviceVk::create_descriptor_set_layout(
         binding.descriptorType = to_vk_descriptor_type(d.type);
         binding.pImmutableSamplers = nullptr;
         binding.stageFlags = to_vk_shader_stage(d.stage);
+
+        // Vulkan requires immutable samplers in the layout when sampling external YCbCr AHardwareBuffer images.
+        if (d.type == DescriptorType::Sampler && d.immutable_sampler) {
+            auto sampler_vk = static_cast<SamplerVk *>(d.immutable_sampler.get());
+            immutable_samplers.push_back(sampler_vk->get_sampler());
+            binding.pImmutableSamplers = &immutable_samplers.back();
+        }
 
         bindings.push_back(binding);
     }
@@ -841,5 +851,419 @@ void DeviceVk::set_debug_label(const std::shared_ptr<Buffer> &buffer, const std:
     auto buffer_vk = (BufferVk *)buffer.get();
     debug_marker_.set_object_name(vk_device_, (uint64_t)buffer_vk->get_vk_buffer(), VK_OBJECT_TYPE_BUFFER, label);
 }
+
+#ifdef PATHFINDER_USE_CUDA
+void DeviceVk::create_vk_buffer_external_cuda(VkDeviceSize size,
+                                              VkBufferUsageFlags usage,
+                                              VkMemoryPropertyFlags properties,
+                                              VkBuffer &buffer,
+                                              VkDeviceMemory &buffer_memory) {
+    if (size == 0) {
+        Logger::error("Attempted to allocate an external CUDA buffer of zero size!");
+        return;
+    }
+
+    VkBufferCreateInfo buffer_info{};
+    buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_info.size = size;
+    buffer_info.usage = usage;
+    buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VkExternalMemoryBufferCreateInfoKHR ext_buffer_create_info{};
+    ext_buffer_create_info.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO_KHR;
+    ext_buffer_create_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR;
+
+    buffer_info.pNext = &ext_buffer_create_info;
+
+    VK_CHECK_RESULT(vkCreateBuffer(vk_device_, &buffer_info, nullptr, &buffer))
+
+    VkMemoryRequirements mem_requirements;
+    vkGetBufferMemoryRequirements(vk_device_, buffer, &mem_requirements);
+
+    VkMemoryAllocateInfo alloc_info{};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, properties);
+
+    VkExportMemoryAllocateInfoKHR export_info{};
+    export_info.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO_KHR;
+    export_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR;
+
+    alloc_info.pNext = &export_info;
+
+    VK_CHECK_RESULT(vkAllocateMemory(vk_device_, &alloc_info, nullptr, &buffer_memory))
+
+    vkBindBufferMemory(vk_device_, buffer, buffer_memory, 0);
+}
+
+std::shared_ptr<Buffer> DeviceVk::create_external_buffer_cuda(const BufferDescriptor &desc, const std::string &label) {
+    auto buffer_vk = std::shared_ptr<BufferVk>(new BufferVk(VK_NULL_HANDLE, vk_device_, desc));
+
+    VkBufferUsageFlags usage{};
+    switch (desc.type) {
+        case BufferType::Uniform:
+            usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+            break;
+        case BufferType::Vertex:
+            usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+            break;
+        case BufferType::Index:
+            usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+            break;
+        case BufferType::Storage:
+            usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+            break;
+        default:
+            abort();
+    }
+
+    create_vk_buffer_external_cuda(desc.size,
+                                   usage,
+                                   to_vk_memory_property(desc.property),
+                                   buffer_vk->vk_buffer_,
+                                   buffer_vk->vk_device_memory_);
+
+    buffer_vk->set_label(label);
+
+    return buffer_vk;
+}
+
+void DeviceVk::create_vk_image_external_cuda(uint32_t width,
+                                             uint32_t height,
+                                             VkFormat format,
+                                             VkImageTiling tiling,
+                                             VkImageUsageFlags usage,
+                                             VkMemoryPropertyFlags properties,
+                                             VkImage &image,
+                                             VkDeviceMemory &image_memory,
+                                             size_t &mem_size) const {
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.format = format;
+    image_info.extent.width = width;
+    image_info.extent.height = height;
+    image_info.extent.depth = 1;
+    image_info.arrayLayers = 1;
+    image_info.mipLevels = 1;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.tiling = tiling;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image_info.usage = usage;
+
+    VkExternalMemoryImageCreateInfoKHR ext_image_create_info{};
+    ext_image_create_info.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO_KHR;
+    ext_image_create_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR;
+
+    image_info.pNext = &ext_image_create_info;
+
+    VK_CHECK_RESULT(vkCreateImage(vk_device_, &image_info, nullptr, &image))
+
+    VkMemoryRequirements mem_requirements;
+    vkGetImageMemoryRequirements(vk_device_, image, &mem_requirements);
+
+    VkMemoryAllocateInfo alloc_info{};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = mem_requirements.size;
+    alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, properties);
+
+    VkExportMemoryAllocateInfoKHR export_info{};
+    export_info.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO_KHR;
+    export_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR;
+
+    alloc_info.pNext = &export_info;
+
+    VK_CHECK_RESULT(vkAllocateMemory(vk_device_, &alloc_info, nullptr, &image_memory))
+    VK_CHECK_RESULT(vkBindImageMemory(vk_device_, image, image_memory, 0))
+
+    mem_size = mem_requirements.size;
+}
+
+std::shared_ptr<Texture> DeviceVk::create_external_texture_cuda(const TextureDescriptor &desc,
+                                                                const std::string &label) {
+    auto texture_vk = std::shared_ptr<TextureVk>(new TextureVk(VK_NULL_HANDLE, vk_device_, desc));
+
+    size_t mem_size = 0;
+
+    create_vk_image_external_cuda(
+        desc.size.x,
+        desc.size.y,
+        to_vk_texture_format(desc.format),
+        VK_IMAGE_TILING_OPTIMAL,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_STORAGE_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        texture_vk->vk_image_,
+        texture_vk->vk_image_memory_,
+        mem_size);
+
+    texture_vk->vk_image_view_ =
+        create_vk_image_view(texture_vk->vk_image_, to_vk_texture_format(desc.format), VK_IMAGE_ASPECT_COLOR_BIT);
+    texture_vk->memory_size_ = mem_size;
+    texture_vk->set_label(label);
+
+    return texture_vk;
+}
+
+int DeviceVk::get_memory_handle(VkDeviceMemory memory) {
+    int fd = -1;
+    VkMemoryGetFdInfoKHR fd_info{};
+    fd_info.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+    fd_info.memory = memory;
+    fd_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR;
+
+    auto func = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(vk_device_, "vkGetMemoryFdKHR");
+    if (!func) {
+        Logger::error("Failed to locate function vkGetMemoryFdKHR");
+        return -1;
+    }
+
+    VkResult r = func(vk_device_, &fd_info, &fd);
+    if (r != VK_SUCCESS) {
+        Logger::error("Failed executing vkGetMemoryFdKHR");
+        return -1;
+    }
+
+    return fd;
+}
+#endif
+
+#ifdef PATHFINDER_USE_AHB
+void DeviceVk::create_vk_image_external_android(uint32_t width,
+                                                uint32_t height,
+                                                VkAndroidHardwareBufferFormatPropertiesANDROID &format_info,
+                                                VkAndroidHardwareBufferPropertiesANDROID &properties_info,
+                                                VkImageUsageFlags usage,
+                                                VkImage &image,
+                                                VkDeviceMemory &image_memory,
+                                                AHardwareBuffer *android_hardware_buffer) {
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_2D;
+    image_info.extent = {width, height, 1};
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = 1;
+    image_info.flags = 0u;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    image_info.usage = usage;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    VkExternalMemoryImageCreateInfo ext_image_create_info{};
+    ext_image_create_info.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+    ext_image_create_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+
+    image_info.pNext = &ext_image_create_info;
+
+    VkExternalFormatANDROID external_format{};
+    external_format.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
+    external_format.externalFormat = format_info.externalFormat;
+
+    if (format_info.format == VK_FORMAT_UNDEFINED) {
+        image_info.format = VK_FORMAT_UNDEFINED;
+        ext_image_create_info.pNext = &external_format;
+    } else {
+        image_info.format = format_info.format;
+    }
+
+    VK_CHECK_RESULT(vkCreateImage(vk_device_, &image_info, nullptr, &image))
+
+    VkMemoryAllocateInfo alloc_info{};
+    alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc_info.allocationSize = properties_info.allocationSize;
+    alloc_info.memoryTypeIndex = find_memory_type(properties_info.memoryTypeBits, 0);
+
+    VkImportAndroidHardwareBufferInfoANDROID info{};
+    info.sType = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
+    info.buffer = android_hardware_buffer;
+
+    VkMemoryDedicatedAllocateInfo mem_ded_info{};
+    mem_ded_info.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+    mem_ded_info.pNext = &info;
+    mem_ded_info.image = image;
+    mem_ded_info.buffer = VK_NULL_HANDLE;
+
+    alloc_info.pNext = &mem_ded_info;
+
+    VK_CHECK_RESULT(vkAllocateMemory(vk_device_, &alloc_info, nullptr, &image_memory))
+    VK_CHECK_RESULT(vkBindImageMemory(vk_device_, image, image_memory, 0))
+}
+
+void DeviceVk::create_texture_with_ahardware_buffer(AHardwareBuffer *android_hardware_buffer,
+                                                    std::shared_ptr<Texture> &output_texture,
+                                                    std::shared_ptr<Sampler> &output_sampler) {
+    assert(android_hardware_buffer != nullptr);
+
+    VkAndroidHardwareBufferPropertiesANDROID properties_info{};
+    properties_info.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
+
+    VkAndroidHardwareBufferFormatPropertiesANDROID format_info{};
+    format_info.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
+
+    properties_info.pNext = &format_info;
+
+    // Enable device extension VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME first.
+    VK_CHECK_RESULT(vkGetAndroidHardwareBufferPropertiesANDROID(vk_device_, android_hardware_buffer, &properties_info))
+
+    AHardwareBuffer_Desc ahb_desc;
+    AHardwareBuffer_describe(android_hardware_buffer, &ahb_desc);
+
+    TextureDescriptor desc{};
+    desc.size = {static_cast<int32_t>(ahb_desc.width), static_cast<int32_t>(ahb_desc.height)};
+    if (ahb_desc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
+        desc.format = TextureFormat::Rgba8Unorm;
+    } else {
+        desc.format = TextureFormat::External;
+    }
+
+    if (ahb_desc.layers != 1) {
+        abort();
+    }
+
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (ahb_desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) {
+        usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+    }
+
+    auto texture_vk = std::shared_ptr<TextureVk>(new TextureVk(VK_NULL_HANDLE, vk_device_, desc));
+
+    create_vk_image_external_android(ahb_desc.width,
+                                     ahb_desc.height,
+                                     format_info,
+                                     properties_info,
+                                     usage,
+                                     texture_vk->vk_image_,
+                                     texture_vk->vk_image_memory_,
+                                     android_hardware_buffer);
+
+    texture_vk->memory_size_ = properties_info.allocationSize;
+
+    VkImageView vk_image_view = VK_NULL_HANDLE;
+
+    if (format_info.format == VK_FORMAT_UNDEFINED) {
+        {
+            VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr_features{};
+            ycbcr_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES;
+
+            VkPhysicalDeviceFeatures2 device_features2{};
+            device_features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+            device_features2.pNext = &ycbcr_features;
+
+            vkGetPhysicalDeviceFeatures2(vk_physical_device_, &device_features2);
+
+            assert(ycbcr_features.samplerYcbcrConversion == VK_TRUE);
+        }
+
+        VkExternalFormatANDROID external_format{};
+        external_format.sType = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
+        external_format.externalFormat = format_info.externalFormat;
+
+        VkSamplerYcbcrConversion conversion = VK_NULL_HANDLE;
+        if (!output_sampler) {
+            VkSamplerYcbcrConversionCreateInfo conv_info{};
+            conv_info.sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO;
+            conv_info.pNext = &external_format;
+            conv_info.format = VK_FORMAT_UNDEFINED;
+            conv_info.ycbcrModel = format_info.suggestedYcbcrModel;
+            conv_info.ycbcrRange = format_info.suggestedYcbcrRange;
+            conv_info.components = format_info.samplerYcbcrConversionComponents;
+            conv_info.xChromaOffset = format_info.suggestedXChromaOffset;
+            conv_info.yChromaOffset = format_info.suggestedYChromaOffset;
+            conv_info.chromaFilter = VK_FILTER_NEAREST;
+            conv_info.forceExplicitReconstruction = VK_FALSE;
+
+            VK_CHECK_RESULT(vkCreateSamplerYcbcrConversion(vk_device_, &conv_info, nullptr, &conversion))
+        } else {
+            auto sampler_vk = static_cast<SamplerVk *>(output_sampler.get());
+            conversion = sampler_vk->ycbcr_conversion_;
+        }
+
+        assert(conversion != VK_NULL_HANDLE);
+
+        VkSamplerYcbcrConversionInfo conv_sampler_info{};
+        conv_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO;
+        conv_sampler_info.conversion = conversion;
+
+        VkImageViewCreateInfo view_info{};
+        view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view_info.image = texture_vk->vk_image_;
+        view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view_info.format = format_info.format;
+        view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        view_info.subresourceRange.baseMipLevel = 0;
+        view_info.subresourceRange.levelCount = 1;
+        view_info.subresourceRange.baseArrayLayer = 0;
+        view_info.subresourceRange.layerCount = 1;
+        view_info.pNext = &conv_sampler_info;
+        view_info.components = {VK_COMPONENT_SWIZZLE_IDENTITY,
+                                VK_COMPONENT_SWIZZLE_IDENTITY,
+                                VK_COMPONENT_SWIZZLE_IDENTITY,
+                                VK_COMPONENT_SWIZZLE_IDENTITY};
+
+        VK_CHECK_RESULT(vkCreateImageView(vk_device_, &view_info, nullptr, &vk_image_view))
+
+        if (!output_sampler) {
+            VkSamplerCreateInfo sampler_info{};
+            sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+            sampler_info.pNext = &conv_sampler_info;
+            sampler_info.magFilter = VK_FILTER_NEAREST;
+            sampler_info.minFilter = VK_FILTER_NEAREST;
+            sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+            sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sampler_info.mipLodBias = 0.0f;
+            sampler_info.anisotropyEnable = VK_FALSE;
+            sampler_info.maxAnisotropy = 1.0f;
+            sampler_info.compareEnable = VK_FALSE;
+            sampler_info.compareOp = VK_COMPARE_OP_NEVER;
+            sampler_info.minLod = 0.0f;
+            sampler_info.maxLod = 0.0f;
+            sampler_info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+            sampler_info.unnormalizedCoordinates = VK_FALSE;
+
+            VkSampler vk_sampler;
+            VK_CHECK_RESULT(vkCreateSampler(vk_device_, &sampler_info, nullptr, &vk_sampler))
+
+            SamplerDescriptor sampler_desc{SamplerFilter::Nearest,
+                                           SamplerFilter::Nearest,
+                                           SamplerAddressMode::ClampToEdge,
+                                           SamplerAddressMode::ClampToEdge};
+            auto sampler_vk = std::shared_ptr<SamplerVk>(new SamplerVk(sampler_desc, vk_sampler, vk_device_));
+            sampler_vk->ycbcr_conversion_ = conversion;
+            output_sampler = sampler_vk;
+        }
+    } else {
+        vk_image_view = create_vk_image_view(texture_vk->vk_image_, format_info.format, VK_IMAGE_ASPECT_COLOR_BIT);
+
+        if (!output_sampler) {
+            SamplerDescriptor sampler_desc{SamplerFilter::Linear,
+                                           SamplerFilter::Linear,
+                                           SamplerAddressMode::ClampToEdge,
+                                           SamplerAddressMode::ClampToEdge};
+            output_sampler = create_sampler(sampler_desc);
+        }
+    }
+
+    texture_vk->vk_image_view_ = vk_image_view;
+    output_texture = texture_vk;
+}
+
+AHardwareBuffer *DeviceVk::export_texture_as_ahardware_buffer(const std::shared_ptr<Texture> &texture) {
+    auto texture_vk = static_cast<TextureVk *>(texture.get());
+
+    VkMemoryGetAndroidHardwareBufferInfoANDROID info{};
+    info.sType = VK_STRUCTURE_TYPE_MEMORY_GET_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
+    info.memory = texture_vk->get_vk_device_memory();
+
+    AHardwareBuffer *buffer = nullptr;
+    VK_CHECK_RESULT(vkGetMemoryAndroidHardwareBufferANDROID(vk_device_, &info, &buffer))
+
+    return buffer;
+}
+#endif
 
 } // namespace Pathfinder

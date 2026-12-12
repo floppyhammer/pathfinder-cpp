@@ -15,6 +15,8 @@ struct DescriptorLayout {
     uint32_t binding{};
     ShaderStage stage{};
     DescriptorType type{};
+    /// Optional immutable sampler baked into the descriptor set layout (required for Vulkan YCbCr external textures).
+    std::shared_ptr<Sampler> immutable_sampler;
 };
 
 class DescriptorSetLayout {
