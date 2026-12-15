@@ -51,6 +51,14 @@ VkImageMemoryBarrier generate_image_barrier(VkImage image,
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 
         src_stage |= VK_PIPELINE_STAGE_TRANSFER_BIT;
+    } else if (old_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+
+        src_stage |= VK_PIPELINE_STAGE_TRANSFER_BIT;
+    } else if (old_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR) {
+        barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+
+        src_stage |= VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
     } else if (old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
         barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
