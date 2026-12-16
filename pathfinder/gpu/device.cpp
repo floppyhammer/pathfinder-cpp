@@ -1,5 +1,7 @@
 #include "device.h"
 
+#include "queue.h"
+
 namespace Pathfinder {
 
 StagingAllocation Device::allocate_staging(size_t size) {
@@ -45,6 +47,19 @@ StagingAllocation Device::allocate_staging(size_t size) {
     alloc.mapped_ptr = nullptr;
 
     return alloc;
+}
+
+void Device::begin_frame() {
+    current_frame_index_++;
+
+    auto &bucket = staging_buckets_[current_frame_index_ % frames_in_flight_];
+    for (auto &block : bucket.blocks) {
+        block.used_size = 0;
+    }
+
+    if (auto queue = queue_.lock()) {
+        queue->begin_frame(current_frame_index_);
+    }
 }
 
 void Device::reset_staging() {

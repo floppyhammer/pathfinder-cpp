@@ -13,6 +13,8 @@
 
 namespace Pathfinder {
 
+class Queue;
+
 enum class BackendType {
     Opengl,
     Vulkan,
@@ -88,13 +90,10 @@ public:
         return backend_type;
     }
 
-    void begin_frame() {
-        current_frame_index_++;
+    void begin_frame();
 
-        auto &bucket = staging_buckets_[current_frame_index_ % frames_in_flight_];
-        for (auto &block : bucket.blocks) {
-            block.used_size = 0;
-        }
+    void set_queue(const std::shared_ptr<Queue> &queue) {
+        queue_ = queue;
     }
 
     uint32_t get_frames_in_flight() const {
@@ -142,6 +141,8 @@ protected:
     uint32_t frames_in_flight_;
 
     uint32_t current_frame_index_ = 0;
+
+    std::weak_ptr<Queue> queue_;
 
     virtual std::shared_ptr<Buffer> create_staging_buffer(size_t size) = 0;
 };

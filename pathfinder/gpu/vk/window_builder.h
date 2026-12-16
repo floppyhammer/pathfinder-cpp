@@ -113,6 +113,9 @@ private:
 
     VkCommandPool command_pool_{};
 
+    std::weak_ptr<Device> pf_device_;
+    std::weak_ptr<Queue> pf_queue_;
+
     static VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity,
                                                          VkDebugUtilsMessageTypeFlagsEXT message_type,
                                                          const VkDebugUtilsMessengerCallbackDataEXT *callback_data,
