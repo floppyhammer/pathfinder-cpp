@@ -12,8 +12,8 @@ FenceVk::~FenceVk() {
 
 void FenceVk::wait() const {
     // Wait indefinitely.
-    vkWaitForFences(device->get_device(), 1, &fence, VK_TRUE, UINT64_MAX);
-    vkResetFences(device->get_device(), 1, &fence);
+    VK_CHECK_RESULT(vkWaitForFences(device->get_device(), 1, &fence, VK_TRUE, UINT64_MAX))
+    VK_CHECK_RESULT(vkResetFences(device->get_device(), 1, &fence))
 }
 
 } // namespace Pathfinder

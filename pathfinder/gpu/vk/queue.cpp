@@ -29,11 +29,11 @@ void QueueVk::submit(const std::shared_ptr<CommandEncoder> &encoder, const std::
     if (fence) {
         auto fence_vk = (FenceVk *)fence.get();
 
-        vkQueueSubmit(vk_graphics_queue_, 1, &submit_info, fence_vk->fence);
+        VK_CHECK_RESULT(vkQueueSubmit(vk_graphics_queue_, 1, &submit_info, fence_vk->fence))
 
         fence_vk->wait();
     } else {
-        vkQueueSubmit(vk_graphics_queue_, 1, &submit_info, VK_NULL_HANDLE);
+        VK_CHECK_RESULT(vkQueueSubmit(vk_graphics_queue_, 1, &submit_info, VK_NULL_HANDLE))
 
         // If no fence is provided, but there are callbacks (e.g. from read_buffer),
         // we must ensure the GPU is finished before invoking them.

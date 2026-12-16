@@ -166,6 +166,15 @@ bool CommandEncoderMtl::prepare() {
                 [current_compute_cmd_encoder_ dispatchThreadgroups:group_size threadsPerThreadgroup:subgroup_size];
             } break;
             case CommandType::DispatchIndirect: {
+                const auto &args = cmd.args.indirect;
+                auto buffer_mtl = (BufferMtl *)args.buffer;
+
+                // FIXME: threadsPerThreadgroup should be dynamically retrieved from shdbin.
+                auto subgroup_size = MTLSizeMake(64, 1, 1);
+
+                [current_compute_cmd_encoder_ dispatchThreadgroupsWithIndirectBuffer:buffer_mtl->get_handle()
+                                                                indirectBufferOffset:args.offset
+                                                               threadsPerThreadgroup:subgroup_size];
             } break;
             case CommandType::WriteTexture: {
                 id<MTLBlitCommandEncoder> blit_encoder = [mtl_cmd_buffer_ blitCommandEncoder];

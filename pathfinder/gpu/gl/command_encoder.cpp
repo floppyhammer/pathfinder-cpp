@@ -254,6 +254,7 @@ bool CommandEncoderGl::prepare() {
                 auto &args = cmd.args.indirect;
                 auto buffer_gl = (BufferGl *)args.buffer;
 
+                glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT);
                 glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, buffer_gl->get_handle());
                 glDispatchComputeIndirect(static_cast<GLintptr>(args.offset));
                 glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);

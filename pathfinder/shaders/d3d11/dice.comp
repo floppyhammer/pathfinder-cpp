@@ -32,10 +32,10 @@ layout(std140, binding = 6) uniform bUniform1 {
 };
 
 layout(std430, binding = 0) restrict buffer bComputeIndirectParams {
-    // [0]: number of x workgroups (actually not used)
-    // [1]: number of y workgroups (always 1) (actually not used)
-    // [2]: number of z workgroups (always 1) (actually not used)
-    // [3]: number of output microlines
+    // [0]: number of x workgroups for bin's dispatch_indirect
+    // [1]: number of y workgroups (always 1)
+    // [2]: number of z workgroups (always 1)
+    // [3]: number of output microlines (read directly by bin.comp)
     uint iComputeIndirectParams[];
 };
 
@@ -198,6 +198,12 @@ void main() {
 
     // Update microline_count in the indirect_compute_params.
     uint firstOutputMicrolineIndex = atomicAdd(iComputeIndirectParams[BIN_INDIRECT_DRAW_PARAMS_MICROLINE_COUNT_INDEX], uint(segmentCount));
+
+    // Populate workgroup_x ([0]) for bin's dispatch_indirect without CPU readback.
+    // Clamp to uMaxMicrolineCount so bin does not dispatch workgroups for truncated microlines.
+    uint clampedMicrolineEnd = min(firstOutputMicrolineIndex + uint(segmentCount), uint(uMaxMicrolineCount));
+    uint neededWorkgroups = (clampedMicrolineEnd + uint(BIN_WORKGROUP_SIZE) - 1u) / uint(BIN_WORKGROUP_SIZE);
+    atomicMax(iComputeIndirectParams[0], neededWorkgroups);
 
     // On-path t of the previous point.
     float prevT = 0.0;

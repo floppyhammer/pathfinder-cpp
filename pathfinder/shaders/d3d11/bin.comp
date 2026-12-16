@@ -66,6 +66,11 @@ restrict layout(std430, binding = 5) buffer bBackdrops {
     uint iBackdrops[];
 };
 
+// Indirect params produced by the dice pass; [3] holds the actual microline count.
+restrict readonly layout(std430, binding = 7) buffer bDiceIndirectParams {
+    uint iDiceIndirectParams[];
+};
+
 uint computeTileIndexNoCheck(ivec2 tileCoords, ivec4 pathTileRect, uint pathTileOffset) {
     ivec2 offsetCoords = tileCoords - pathTileRect.xy;
     return uint(int(pathTileOffset) + offsetCoords.x + offsetCoords.y * (pathTileRect.z - pathTileRect.x));
@@ -139,7 +144,9 @@ vec4 unpackMicroline(uint segmentIndex, out uint outPathIndex) {
 
 void main() {
     uint segmentIndex = gl_GlobalInvocationID.x;
-    if (segmentIndex >= uint(uMicrolineCount)) {
+    // Clamp against uMicrolineCount (allocated microline capacity) to prevent OOB reads on overflow.
+    uint microlineCount = min(iDiceIndirectParams[3], uint(uMicrolineCount));
+    if (segmentIndex >= microlineCount) {
         return;
     }
 

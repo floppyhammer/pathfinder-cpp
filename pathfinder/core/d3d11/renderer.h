@@ -32,7 +32,8 @@ struct PropagateMetadataBufferIDsD3D11 {
 
 struct MicrolinesBufferIDsD3D11 {
     uint64_t buffer_id;
-    uint32_t count;
+    uint64_t indirect_params_buffer_id;
+    bool has_segments = false;
 };
 
 struct SceneSourceBuffers {
@@ -115,32 +116,38 @@ private:
      * @note COMPUTE INPUT dice_metadata_buffer
      * @note COMPUTE OUTPUT microlines_buffer
      */
-    std::shared_ptr<MicrolinesBufferIDsD3D11> dice_segments(std::vector<DiceMetadataD3D11> &dice_metadata,
+    std::shared_ptr<MicrolinesBufferIDsD3D11> dice_segments(const std::shared_ptr<CommandEncoder> &encoder,
+                                                            std::vector<DiceMetadataD3D11> &dice_metadata,
                                                             uint32_t batch_segment_count,
                                                             PathSource path_source,
                                                             Transform2 transform);
 
     /**
      * Initializes the tile maps.
+     * @param encoder
      * @param tiles_d3d11_buffer_id
      * @param tile_count
      * @param tile_path_info
      * @BufferWrite Tiles buffer
      */
-    void bound(uint64_t tiles_d3d11_buffer_id, uint32_t tile_count, std::vector<TilePathInfoD3D11> &tile_path_info);
+    void bound(const std::shared_ptr<CommandEncoder> &encoder,
+               uint64_t tiles_d3d11_buffer_id,
+               uint32_t tile_count,
+               std::vector<TilePathInfoD3D11> &tile_path_info);
 
     /**
-     * Dice (flatten) segments into micro-lines. We might have to do this twice if our
-     * first attempt runs out of space in the storage buffer.
+     * Bin segments into tiles and generate fills.
      * @BufferRead Microlines buffer, propagate metadata buffers, tiles buffer, z buffer
      * @BufferWrite Fill vertex buffer
      */
-    std::shared_ptr<FillBufferInfoD3D11> bin_segments(MicrolinesBufferIDsD3D11 &microlines_storage,
+    std::shared_ptr<FillBufferInfoD3D11> bin_segments(const std::shared_ptr<CommandEncoder> &encoder,
+                                                      MicrolinesBufferIDsD3D11 &microlines_storage,
                                                       PropagateMetadataBufferIDsD3D11 &propagate_metadata_buffer_ids,
                                                       uint64_t tiles_d3d11_buffer_id,
                                                       uint64_t z_buffer_id);
 
-    PropagateTilesInfoD3D11 propagate_tiles(uint32_t column_count,
+    PropagateTilesInfoD3D11 propagate_tiles(const std::shared_ptr<CommandEncoder> &encoder,
+                                            uint32_t column_count,
                                             uint64_t tiles_d3d11_buffer_id,
                                             uint64_t z_buffer_id,
                                             uint64_t first_tile_map_buffer_id,
@@ -163,7 +170,9 @@ private:
                     const std::shared_ptr<const RenderTargetId> &render_target_id,
                     const std::shared_ptr<const TileBatchTextureInfo> &color_texture_info);
 
-    void upload_initial_backdrops(uint64_t backdrops_buffer_id, std::vector<BackdropInfoD3D11> &backdrops);
+    void upload_initial_backdrops(const std::shared_ptr<CommandEncoder> &encoder,
+                                  uint64_t backdrops_buffer_id,
+                                  std::vector<BackdropInfoD3D11> &backdrops);
 
     uint64_t allocate_z_buffer();
 

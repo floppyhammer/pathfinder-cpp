@@ -173,6 +173,7 @@ void RendererD3D11::set_up_pipelines() {
             DescriptorLayout{4, ShaderStage::Compute, DescriptorType::StorageBuffer},
             DescriptorLayout{5, ShaderStage::Compute, DescriptorType::StorageBuffer},
             DescriptorLayout{6, ShaderStage::Compute, DescriptorType::UniformBuffer},
+            DescriptorLayout{7, ShaderStage::Compute, DescriptorType::StorageBuffer},
         };
 
         bin_descriptor_set_layout_ = device->create_descriptor_set_layout(layouts);
@@ -514,12 +515,11 @@ PropagateMetadataBufferIDsD3D11 RendererD3D11::upload_propagate_metadata(
     return {propagate_metadata_storage_id, backdrops_storage_id};
 }
 
-void RendererD3D11::upload_initial_backdrops(uint64_t backdrops_buffer_id, std::vector<BackdropInfoD3D11> &backdrops) {
+void RendererD3D11::upload_initial_backdrops(const std::shared_ptr<CommandEncoder> &encoder,
+                                             uint64_t backdrops_buffer_id,
+                                             std::vector<BackdropInfoD3D11> &backdrops) {
     auto backdrops_buffer = allocator->get_buffer(backdrops_buffer_id);
-
-    auto encoder = device->create_command_encoder("upload initial backdrops");
     encoder->write_buffer(backdrops_buffer, 0, backdrops.size() * sizeof(BackdropInfoD3D11), backdrops.data());
-    queue->submit(encoder, fence);
 }
 
 void RendererD3D11::prepare_tiles(TileBatchDataD3D11 &batch) {
@@ -549,62 +549,53 @@ void RendererD3D11::prepare_tiles(TileBatchDataD3D11 &batch) {
     auto propagate_metadata_buffer_ids =
         upload_propagate_metadata(batch.prepare_info.propagate_metadata, batch.prepare_info.backdrops);
 
-    // Dice (flatten) segments into micro-lines. We might have to do this twice if our
-    // first attempt runs out of space in the storage buffer.
-    std::shared_ptr<MicrolinesBufferIDsD3D11> microlines_storage{};
-    for (int _ = 0; _ < 2; _++) {
-        microlines_storage = dice_segments(batch.prepare_info.dice_metadata,
-                                           batch.segment_count,
-                                           batch.path_source,
-                                           batch.prepare_info.transform);
+    auto encoder = device->create_command_encoder("prepare tiles");
 
-        // If the microline buffer has been allocated successfully.
-        if (microlines_storage != nullptr) {
-            break;
-        }
-    }
-    if (microlines_storage == nullptr) {
-        Logger::error("Ran out of space for microlines when dicing!");
-    }
+    // Dice (flatten) segments into micro-lines.
+    auto microlines_storage = dice_segments(encoder,
+                                            batch.prepare_info.dice_metadata,
+                                            batch.segment_count,
+                                            batch.path_source,
+                                            batch.prepare_info.transform);
 
-    // Initialize tiles, bin segments. We might have to do this twice if our first
-    // attempt runs out of space in the fill buffer. If this is the case, we also
-    // need to re-initialize tiles and re-upload backdrops because they would have
-    // been modified during the first attempt.
-    std::shared_ptr<FillBufferInfoD3D11> fill_buffer_info;
-    for (int _ = 0; _ < 2; _++) {
-        // Initialize tiles.
-        bound(tiles_d3d11_buffer_id, batch.tile_count, batch.prepare_info.tile_path_info);
+    // Initialize tiles.
+    bound(encoder, tiles_d3d11_buffer_id, batch.tile_count, batch.prepare_info.tile_path_info);
 
-        // Upload backdrops data.
-        upload_initial_backdrops(propagate_metadata_buffer_ids.backdrops, batch.prepare_info.backdrops);
+    // Upload backdrops data.
+    upload_initial_backdrops(encoder, propagate_metadata_buffer_ids.backdrops, batch.prepare_info.backdrops);
 
-        fill_buffer_info =
-            bin_segments(*microlines_storage, propagate_metadata_buffer_ids, tiles_d3d11_buffer_id, z_buffer_id);
-
-        // If the fill buffer has been allocated successfully.
-        if (fill_buffer_info != nullptr) {
-            break;
-        }
-    }
-    if (fill_buffer_info == nullptr) {
-        Logger::error("Ran out of space for fills when binning!", "RendererD3D11");
-    }
-
-    // Free microlines storage as it's not needed anymore.
-    allocator->free_buffer(microlines_storage->buffer_id);
-
-    // TODO(pcwalton): If we run out of space for alpha tile indices, propagate multiple times.
+    // Bin segments into tiles and generate fills via indirect dispatch.
+    auto fill_buffer_info =
+        bin_segments(encoder, *microlines_storage, propagate_metadata_buffer_ids, tiles_d3d11_buffer_id, z_buffer_id);
 
     auto alpha_tiles_buffer_id = allocate_alpha_tile_info(batch.tile_count);
 
-    auto propagate_tiles_info = propagate_tiles(batch.prepare_info.backdrops.size(),
+    auto propagate_tiles_info = propagate_tiles(encoder,
+                                                batch.prepare_info.backdrops.size(),
                                                 tiles_d3d11_buffer_id,
                                                 z_buffer_id,
                                                 first_tile_map_buffer_id,
                                                 alpha_tiles_buffer_id,
                                                 propagate_metadata_buffer_ids,
                                                 clip_buffer_ids);
+
+    // Now that propagate_tiles has submitted and waited on the fence, read dice's microline count
+    // without any extra GPU stall so future batches can grow the microline buffer if needed.
+    uint32_t dice_indirect_params[FILL_INDIRECT_DRAW_PARAMS_SIZE] = {};
+    allocator->get_buffer(microlines_storage->indirect_params_buffer_id)
+        ->download_via_mapping(FILL_INDIRECT_DRAW_PARAMS_SIZE * sizeof(uint32_t), 0, dice_indirect_params);
+    auto microline_count = dice_indirect_params[BIN_INDIRECT_DRAW_PARAMS_MICROLINE_COUNT_INDEX];
+    if (microline_count > allocated_microline_count) {
+        if (microline_count > (1u << 28)) {
+            Logger::error("Abnormal microline_count from dice: " + std::to_string(microline_count));
+        } else {
+            allocated_microline_count = static_cast<uint32_t>(upper_power_of_two(microline_count));
+        }
+    }
+
+    // Free microlines storage as it's not needed anymore.
+    allocator->free_buffer(microlines_storage->buffer_id);
+    allocator->free_buffer(microlines_storage->indirect_params_buffer_id);
 
     // Free buffer.
     allocator->free_buffer(propagate_metadata_buffer_ids.backdrops);
@@ -630,10 +621,17 @@ void RendererD3D11::prepare_tiles(TileBatchDataD3D11 &batch) {
     };
 }
 
-std::shared_ptr<MicrolinesBufferIDsD3D11> RendererD3D11::dice_segments(std::vector<DiceMetadataD3D11> &dice_metadata,
+std::shared_ptr<MicrolinesBufferIDsD3D11> RendererD3D11::dice_segments(const std::shared_ptr<CommandEncoder> &encoder,
+                                                                       std::vector<DiceMetadataD3D11> &dice_metadata,
                                                                        uint32_t batch_segment_count,
                                                                        PathSource path_source,
                                                                        Transform2 transform) {
+    // Proactively size buffer from segment count to avoid first-frame truncation.
+    uint32_t estimated_microlines = batch_segment_count * 4;
+    if (estimated_microlines > allocated_microline_count) {
+        allocated_microline_count = upper_power_of_two(estimated_microlines);
+    }
+
     // Allocate some general buffers.
     auto microlines_buffer_id = allocator->allocate_buffer(allocated_microline_count * sizeof(MicrolineD3D11),
                                                            BufferType::Storage,
@@ -655,9 +653,8 @@ std::shared_ptr<MicrolinesBufferIDsD3D11> RendererD3D11::dice_segments(std::vect
     auto point_indices_buffer_id = *scene_source_buffers.point_indices_buffer;
     auto point_indices_count = scene_source_buffers.point_indices_count;
 
-    uint32_t indirect_compute_params[8] = {0, 0, 0, 0, point_indices_count, 0, 0, 0};
-
-    auto encoder = device->create_command_encoder("dice segments");
+    // Initialize [x=0, y=1, z=1] for dispatch_indirect in bin_segments.
+    uint32_t indirect_compute_params[8] = {0, 1, 1, 0, point_indices_count, 0, 0, 0};
 
     // Upload dice indirect draw params, which will be read later.
     encoder->write_buffer(indirect_draw_params_buffer,
@@ -707,53 +704,37 @@ std::shared_ptr<MicrolinesBufferIDsD3D11> RendererD3D11::dice_segments(std::vect
         Descriptor::storage(4, microlines_buffer),
     });
 
-    encoder->begin_compute_pass();
+    if (batch_segment_count > 0) {
+        encoder->begin_compute_pass();
 
-    encoder->bind_compute_pipeline(dice_pipeline);
+        encoder->bind_compute_pipeline(dice_pipeline);
 
-    encoder->bind_descriptor_set(dice_descriptor_set);
+        encoder->bind_descriptor_set(dice_descriptor_set);
 
-    encoder->dispatch((batch_segment_count + DICE_WORKGROUP_SIZE - 1) / DICE_WORKGROUP_SIZE, 1, 1);
+        encoder->dispatch((batch_segment_count + DICE_WORKGROUP_SIZE - 1) / DICE_WORKGROUP_SIZE, 1, 1);
 
-    encoder->end_compute_pass();
-
-    queue->submit(encoder, fence);
-
-    // Read indirect draw params back to CPU memory.
-    indirect_draw_params_buffer->download_via_mapping(FILL_INDIRECT_DRAW_PARAMS_SIZE * sizeof(uint32_t),
-                                                      0,
-                                                      indirect_compute_params);
-
-    // Free buffers.
-    allocator->free_buffer(dice_metadata_buffer_id);
-    allocator->free_buffer(indirect_draw_params_buffer_id);
-
-    // Fetch microline count from indirect draw params.
-    auto microline_count = indirect_compute_params[BIN_INDIRECT_DRAW_PARAMS_MICROLINE_COUNT_INDEX];
-
-    // Allocate more space if not allocated enough.
-    if (microline_count > allocated_microline_count) {
-        allocated_microline_count = upper_power_of_two(microline_count);
-        allocator->free_buffer(microlines_buffer_id);
-        return nullptr;
+        encoder->end_compute_pass();
     }
+
+    // Free temporary metadata buffer (deferred by allocator). Keep indirect_draw_params_buffer_id for bin_segments.
+    allocator->free_buffer(dice_metadata_buffer_id);
 
     auto ids = std::make_shared<MicrolinesBufferIDsD3D11>();
     ids->buffer_id = microlines_buffer_id;
-    ids->count = microline_count;
+    ids->indirect_params_buffer_id = indirect_draw_params_buffer_id;
+    ids->has_segments = batch_segment_count > 0;
 
     return ids;
 }
 
-void RendererD3D11::bound(uint64_t tiles_d3d11_buffer_id,
+void RendererD3D11::bound(const std::shared_ptr<CommandEncoder> &encoder,
+                          uint64_t tiles_d3d11_buffer_id,
                           uint32_t tile_count,
                           std::vector<TilePathInfoD3D11> &tile_path_info) {
     // This is a staging buffer, which will be freed at the end of this function.
     auto path_info_buffer_id = allocator->allocate_buffer(tile_path_info.size() * sizeof(TilePathInfoD3D11),
                                                           BufferType::Storage,
                                                           "path info buffer");
-
-    auto encoder = device->create_command_encoder("bound");
 
     // Upload buffer data.
     auto tile_path_info_buffer = allocator->get_buffer(path_info_buffer_id);
@@ -774,22 +755,23 @@ void RendererD3D11::bound(uint64_t tiles_d3d11_buffer_id,
         Descriptor::storage(1, allocator->get_buffer(tiles_d3d11_buffer_id)),
     });
 
-    encoder->begin_compute_pass();
+    if (tile_count > 0) {
+        encoder->begin_compute_pass();
 
-    encoder->bind_compute_pipeline(bound_pipeline);
+        encoder->bind_compute_pipeline(bound_pipeline);
 
-    encoder->bind_descriptor_set(bound_descriptor_set);
+        encoder->bind_descriptor_set(bound_descriptor_set);
 
-    encoder->dispatch((tile_count + BOUND_WORKGROUP_SIZE - 1) / BOUND_WORKGROUP_SIZE, 1, 1);
+        encoder->dispatch((tile_count + BOUND_WORKGROUP_SIZE - 1) / BOUND_WORKGROUP_SIZE, 1, 1);
 
-    encoder->end_compute_pass();
-
-    queue->submit(encoder, fence);
+        encoder->end_compute_pass();
+    }
 
     allocator->free_buffer(path_info_buffer_id);
 }
 
 std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
+    const std::shared_ptr<CommandEncoder> &encoder,
     MicrolinesBufferIDsD3D11 &microlines_storage,
     PropagateMetadataBufferIDsD3D11 &propagate_metadata_buffer_ids,
     uint64_t tiles_d3d11_buffer_id,
@@ -798,11 +780,10 @@ std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
     auto fill_vertex_buffer_id =
         allocator->allocate_buffer(allocated_fill_count * sizeof(Fill), BufferType::Storage, "fill vertex buffer");
 
-    uint32_t indirect_draw_params[FILL_INDIRECT_DRAW_PARAMS_SIZE] = {6, 0, 0, 0, 0, microlines_storage.count, 0, 0};
-
-    auto encoder = device->create_command_encoder("bin segments");
+    uint32_t indirect_draw_params[FILL_INDIRECT_DRAW_PARAMS_SIZE] = {6, 0, 0, 0, 0, 0, 0, 0};
 
     auto z_buffer = allocator->get_buffer(z_buffer_id);
+    auto dice_indirect_params_buffer = allocator->get_buffer(microlines_storage.indirect_params_buffer_id);
 
     // Upload Z buffer data.
     {
@@ -811,8 +792,9 @@ std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
         // some devices (#373).
         encoder->write_buffer(z_buffer, 0, FILL_INDIRECT_DRAW_PARAMS_SIZE * sizeof(uint32_t), indirect_draw_params);
 
-        // Update uniform buffers.
-        std::array<int32_t, 2> ubo_data = {(int32_t)microlines_storage.count, (int32_t)allocated_fill_count};
+        // Pass allocated capacity as upper bound; actual count is read from bDiceIndirectParams[3].
+        std::array<int32_t, 2> ubo_data = {static_cast<int32_t>(allocated_microline_count),
+                                           static_cast<int32_t>(allocated_fill_count)};
         encoder->write_buffer(allocator->get_buffer(bin_ub_id), 0, 2 * sizeof(int32_t), ubo_data.data());
     }
 
@@ -821,9 +803,7 @@ std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
         // Read only.
         Descriptor::storage(0, allocator->get_buffer(microlines_storage.buffer_id)),
         // Read only.
-        Descriptor::storage(1,
-
-                            allocator->get_buffer(propagate_metadata_buffer_ids.propagate_metadata)),
+        Descriptor::storage(1, allocator->get_buffer(propagate_metadata_buffer_ids.propagate_metadata)),
         // Read and write.
         Descriptor::storage(2, z_buffer),
         // Write only.
@@ -832,31 +812,20 @@ std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
         Descriptor::storage(4, allocator->get_buffer(tiles_d3d11_buffer_id)),
         // Read and write.
         Descriptor::storage(5, allocator->get_buffer(propagate_metadata_buffer_ids.backdrops)),
+        // Read only: indirect params produced by dice pass.
+        Descriptor::storage(7, dice_indirect_params_buffer),
     });
 
-    encoder->begin_compute_pass();
+    if (microlines_storage.has_segments) {
+        encoder->begin_compute_pass();
 
-    encoder->bind_compute_pipeline(bin_pipeline);
+        encoder->bind_compute_pipeline(bin_pipeline);
 
-    encoder->bind_descriptor_set(bin_descriptor_set);
+        encoder->bind_descriptor_set(bin_descriptor_set);
 
-    encoder->dispatch((microlines_storage.count + BIN_WORKGROUP_SIZE - 1) / BIN_WORKGROUP_SIZE, 1, 1);
+        encoder->dispatch_indirect(dice_indirect_params_buffer.get(), 0);
 
-    encoder->end_compute_pass();
-
-    queue->submit(encoder, fence);
-
-    // Read buffer.
-    z_buffer->download_via_mapping(FILL_INDIRECT_DRAW_PARAMS_SIZE * sizeof(uint32_t), 0, indirect_draw_params);
-
-    // Get the actual fill count. Do this after the command buffer is submitted.
-    auto needed_fill_count = indirect_draw_params[FILL_INDIRECT_DRAW_PARAMS_INSTANCE_COUNT_INDEX];
-
-    // If we didn't allocate enough space for the needed fills, we need to call this function again.
-    if (needed_fill_count > allocated_fill_count) {
-        allocated_fill_count = upper_power_of_two(needed_fill_count);
-        allocator->free_buffer(fill_vertex_buffer_id);
-        return nullptr;
+        encoder->end_compute_pass();
     }
 
     auto fill_buffer_info = std::make_shared<FillBufferInfoD3D11>();
@@ -865,7 +834,8 @@ std::shared_ptr<FillBufferInfoD3D11> RendererD3D11::bin_segments(
     return fill_buffer_info;
 }
 
-PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
+PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(const std::shared_ptr<CommandEncoder> &encoder,
+                                                       uint32_t column_count,
                                                        uint64_t tiles_d3d11_buffer_id,
                                                        uint64_t z_buffer_id,
                                                        uint64_t first_tile_map_buffer_id,
@@ -877,8 +847,6 @@ PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
     auto backdrops_buffer = allocator->get_buffer(propagate_metadata_buffer_ids.backdrops);
     auto z_buffer = allocator->get_buffer(z_buffer_id);
     auto alpha_tiles_buffer = allocator->get_buffer(alpha_tiles_buffer_id);
-
-    auto encoder = device->create_command_encoder("propagate tiles");
 
     // Upload data to buffers.
     // TODO(pcwalton): Zero out the Z-buffer on GPU?
@@ -957,6 +925,15 @@ PropagateTilesInfoD3D11 RendererD3D11::propagate_tiles(uint32_t column_count,
     z_buffer->download_via_mapping(FILL_INDIRECT_DRAW_PARAMS_SIZE * sizeof(uint32_t), 0, fill_indirect_draw_params);
 
     // Do this after the command buffer is submitted.
+    auto needed_fill_count = fill_indirect_draw_params[FILL_INDIRECT_DRAW_PARAMS_INSTANCE_COUNT_INDEX];
+    if (needed_fill_count > allocated_fill_count) {
+        if (needed_fill_count > (1u << 28)) {
+            Logger::error("Abnormal needed_fill_count from bin: " + std::to_string(needed_fill_count));
+        } else {
+            allocated_fill_count = static_cast<uint32_t>(upper_power_of_two(needed_fill_count));
+        }
+    }
+
     auto batch_alpha_tile_count = fill_indirect_draw_params[FILL_INDIRECT_DRAW_PARAMS_ALPHA_TILE_COUNT_INDEX];
 
     auto alpha_tile_start = alpha_tile_count;
@@ -988,6 +965,9 @@ void RendererD3D11::draw_fills(FillBufferInfoD3D11 &fill_storage_info,
 
     // This setup is a workaround for the annoying 64K limit of compute invocation in OpenGL.
     uint32_t _alpha_tile_count = alpha_tile_range.end - alpha_tile_range.start;
+    if (_alpha_tile_count == 0) {
+        return;
+    }
 
     auto encoder = device->create_command_encoder("draw fills");
 
