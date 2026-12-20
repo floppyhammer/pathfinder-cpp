@@ -77,12 +77,12 @@ void Scene::push_draw_path_with_index(uint32_t draw_path_id) {
     epoch.next();
 }
 
-void Scene::append_scene(const Scene &scene, const Transform2 &transform) {
+void Scene::append_scene(const Scene &scene, const Transform2 &transform, const ColorU &modulate) {
     if (scene.draw_paths.empty()) {
         return;
     }
 
-    auto merged_palette_info = palette.append_palette(scene.palette, transform);
+    auto merged_palette_info = palette.append_palette(scene.palette, transform, modulate);
 
     // Merge clip paths.
     std::vector<uint32_t> clip_path_mapping;

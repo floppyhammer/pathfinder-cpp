@@ -479,7 +479,9 @@ void Palette::free_unused_images(PaintTextureManager &texture_manager, const std
     }
 }
 
-MergedPaletteInfo Palette::append_palette(const Palette &palette, const Transform2 &transform) {
+MergedPaletteInfo Palette::append_palette(const Palette &palette,
+                                          const Transform2 &transform,
+                                          const ColorU &modulate) {
     // Merge render targets.
     std::map<RenderTargetId, RenderTargetId> render_target_mapping;
     for (uint32_t old_render_target_index = 0; old_render_target_index < palette.render_targets_desc.size();
@@ -501,6 +503,9 @@ MergedPaletteInfo Palette::append_palette(const Palette &palette, const Transfor
         auto old_paint_id = old_paint_index;
         auto paint = palette.paints[old_paint_index];
 
+        // Apply color modulation.
+        paint.set_base_color(paint.get_base_color().modulate(modulate));
+
         uint32_t new_paint_id;
         if (paint.get_overlay()) {
             auto &contents = paint.get_overlay()->contents;
@@ -517,6 +522,7 @@ MergedPaletteInfo Palette::append_palette(const Palette &palette, const Transfor
                     new_pattern.set_smoothing_enabled(pattern.smoothing_enabled());
 
                     auto new_paint = Paint::from_pattern(new_pattern);
+                    new_paint.set_base_color(paint.get_base_color());
                     new_paint_id = push_paint(new_paint);
                 } else {
                     new_paint_id = push_paint(paint);

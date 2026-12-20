@@ -109,7 +109,7 @@ layout(location = 0) out vec4 oFragColor;
 vec4 combineColor0(vec4 destColor, vec4 srcColor, int op) {
     switch (op) {
         case COMBINER_CTRL_COLOR_COMBINE_SRC_IN:
-        return vec4(srcColor.rgb, srcColor.a * destColor.a);
+        return vec4(srcColor.rgb * destColor.rgb, srcColor.a * destColor.a);
         case COMBINER_CTRL_COLOR_COMBINE_DEST_IN:
         return vec4(destColor.rgb, srcColor.a * destColor.a);
     }

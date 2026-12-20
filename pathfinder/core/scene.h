@@ -106,8 +106,9 @@ public:
      * TODO(floppyhammer): We need to apply the transform to gradient paints as well if there's any.
      * @param scene Scene to append.
      * @param transform Additional transform for the appended scene.
+     * @param modulate Apply color modulation.
      */
-    void append_scene(const Scene &scene, const Transform2 &transform);
+    void append_scene(const Scene &scene, const Transform2 &transform, const ColorU &modulate = ColorU::white());
 
     /**
      * Defines a new paint, which specifies how paths are to be filled or stroked.

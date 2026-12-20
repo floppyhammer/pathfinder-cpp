@@ -92,6 +92,13 @@ struct ColorU {
         return ColorU(ColorF{f.r_ * value, f.g_ * value, f.b_ * value, f.a_});
     }
 
+    ColorU modulate(const ColorU& other) const {
+        if (other == white()) {
+            return *this;
+        }
+        return ColorU(this->to_f32() * other.to_f32());
+    }
+
     bool is_opaque() const;
 
     bool is_visible() const;
