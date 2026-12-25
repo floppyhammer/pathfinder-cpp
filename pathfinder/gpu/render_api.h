@@ -35,6 +35,8 @@
         #include <volk/volk.h>
     #endif
 
-    #include <GLFW/glfw3.h>
+    #ifdef PATHFINDER_USE_WINDOW
+        #include <GLFW/glfw3.h>
+    #endif
 
 #endif

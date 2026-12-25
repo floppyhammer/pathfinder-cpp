@@ -168,6 +168,7 @@ if ((WIN32 OR LINUX OR APPLE) AND NOT (EMSCRIPTEN OR ANDROID) AND PATHFINDER_WIN
     add_subdirectory("third_party/glfw")
     target_include_directories(pathfinder PUBLIC "third_party/glfw/include")
     target_link_libraries(pathfinder PUBLIC glfw)
+    target_compile_definitions(pathfinder PUBLIC PATHFINDER_USE_WINDOW)
 endif ()
 
 if (PATHFINDER_RUNTIME_SHADER_COMPLICATION)
