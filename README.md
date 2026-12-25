@@ -5,7 +5,7 @@
 [![WASM](https://github.com/floppyhammer/pathfinder-cpp/actions/workflows/wasm.yml/badge.svg)](https://github.com/floppyhammer/pathfinder-cpp/actions/workflows/wasm.yml)
 [![Format](https://github.com/floppyhammer/pathfinder-cpp/actions/workflows/format.yml/badge.svg)](https://github.com/floppyhammer/pathfinder-cpp/actions/workflows/format.yml)
 
-[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20iOS%20%7C%20Web-lightgrey)
 ![Backend](https://img.shields.io/badge/backend-Vulkan%20%7C%20Metal%20%7C%20OpenGL-red)
 [![C++ Standard](https://img.shields.io/badge/C%2B%2B-17-green.svg)](https://en.wikipedia.org/wiki/C%2B%2B17)
