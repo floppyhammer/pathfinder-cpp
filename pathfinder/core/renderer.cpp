@@ -157,7 +157,7 @@ std::shared_ptr<Sampler> Renderer::get_default_sampler() {
     flags.value = 0;
 
     // Raspberry PI only supports NEAREST for NPOT textures.
-#if defined(__linux__) && defined(__ARM_ARCH)
+#ifdef PATHFINDER_RASPBERRY_PI
     flags.value |= TextureSamplingFlags::NEAREST_MIN | TextureSamplingFlags::NEAREST_MAG;
 #endif
 

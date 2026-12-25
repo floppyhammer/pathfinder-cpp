@@ -24,6 +24,25 @@ if (UNIX AND NOT APPLE AND NOT ANDROID)
     set(LINUX ON)
 endif ()
 
+# Detect Raspberry Pi on native Linux.
+set(_PF_DETECTED_RPI OFF)
+if (LINUX AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/proc/device-tree/model")
+    file(READ "/proc/device-tree/model" _PF_DEVICE_MODEL)
+    string(STRIP "${_PF_DEVICE_MODEL}" _PF_DEVICE_MODEL)
+    if (_PF_DEVICE_MODEL MATCHES "Raspberry Pi")
+        set(_PF_DETECTED_RPI ON)
+        message(STATUS "[Pathfinder] Detected Raspberry Pi: ${_PF_DEVICE_MODEL}")
+    endif ()
+endif ()
+
+option(PATHFINDER_RASPBERRY_PI "Enable Raspberry Pi workarounds" ${_PF_DETECTED_RPI})
+
+set(_PF_DEFAULT_GLES OFF)
+if (ANDROID OR EMSCRIPTEN OR _PF_DETECTED_RPI)
+    set(_PF_DEFAULT_GLES ON)
+endif ()
+option(PATHFINDER_USE_GLES "Use OpenGL ES instead of desktop OpenGL" ${_PF_DEFAULT_GLES})
+
 # Should handle EMSCRIPTEN before other platforms.
 if (EMSCRIPTEN)
     message(STATUS "[Pathfinder] Build for Web")
@@ -106,8 +125,19 @@ if (PATHFINDER_BACKEND_OPENGL)
 
     # Don't use add_compile_definitions, which doesn't propagate to parent projects.
     target_compile_definitions(pathfinder PUBLIC PATHFINDER_USE_OPENGL)
+
+    if (PATHFINDER_USE_GLES)
+        message(STATUS "[Pathfinder] Using OpenGL ES")
+        target_compile_definitions(pathfinder PUBLIC PATHFINDER_USE_GLES)
+    else ()
+        message(STATUS "[Pathfinder] Using Desktop OpenGL")
+    endif ()
 else ()
     message(STATUS "[Pathfinder] Disabled OpenGL backend")
+endif ()
+
+if (PATHFINDER_RASPBERRY_PI)
+    target_compile_definitions(pathfinder PUBLIC PATHFINDER_RASPBERRY_PI)
 endif ()
 
 if (PATHFINDER_BACKEND_METAL)

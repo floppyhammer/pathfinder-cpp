@@ -23,7 +23,7 @@ if (PATHFINDER_BACKEND_OPENGL)
     file(GLOB GL_FILES gpu/gl/*.cpp)
     list(APPEND PF_SOURCE_FILES ${GL_FILES})
 
-    if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm|ARM|ARM64|aarch64")
+    if (PATHFINDER_USE_GLES)
         list(APPEND PF_SOURCE_FILES ../third_party/glad/src/gles2.c)
     else ()
         list(APPEND PF_SOURCE_FILES ../third_party/glad/src/gl.c)

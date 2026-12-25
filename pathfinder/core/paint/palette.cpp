@@ -348,7 +348,7 @@ PaintLocationsInfo Palette::assign_paint_locations(const std::shared_ptr<PaintTe
                     sampling_flags.value |= TextureSamplingFlags::NEAREST_MIN | TextureSamplingFlags::NEAREST_MAG;
                 }
                 // Raspberry PI only supports NEAREST for NPOT textures.
-#if defined(__linux__) && defined(__ARM_ARCH)
+#ifdef PATHFINDER_RASPBERRY_PI
                 sampling_flags.value |= TextureSamplingFlags::NEAREST_MIN | TextureSamplingFlags::NEAREST_MAG;
 #endif
 
