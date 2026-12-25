@@ -1,0 +1,53 @@
+name: WASM
+
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - "CMakeLists.txt"
+      - "pathfinder/**"
+      - "demo/common/**"
+      - "demo/web/**"
+      - "third_party/**"
+      - ".github/workflows/wasm.yml"
+  pull_request:
+    branches: [ "master" ]
+    paths:
+      - "CMakeLists.txt"
+      - "pathfinder/**"
+      - "demo/common/**"
+      - "demo/web/**"
+      - "third_party/**"
+      - ".github/workflows/wasm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-wasm:
+    name: Web Demo (Emscripten)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+          actions-cache-folder: emsdk-cache
+
+      - name: Configure CMake
+        run: emcmake cmake -B "${{ github.workspace }}/build-wasm" -DCMAKE_BUILD_TYPE=Release -DPATHFINDER_BUILD_DEMO=ON
+
+      - name: Build
+        run: cmake --build "${{ github.workspace }}/build-wasm" --parallel
