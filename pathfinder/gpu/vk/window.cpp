@@ -48,7 +48,7 @@ void WindowVk::destroy() {
 #ifndef __ANDROID__
     if (surface_) {
         vkDestroySurfaceKHR(instance_, surface_, nullptr);
-        surface_ = nullptr;
+        surface_ = VK_NULL_HANDLE;
     }
 
     if (glfw_window_) {

@@ -179,7 +179,7 @@ bool CommandEncoderVk::prepare() {
                                                           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                                           src_stage,
                                                           dst_stage);
-                    if (barrier.image != nullptr) {
+                    if (barrier.image != VK_NULL_HANDLE) {
                         texture_vk->set_layout(TextureLayout::ColorAttachment);
 
                         vkCmdPipelineBarrier(vk_command_buffer_,
@@ -455,7 +455,7 @@ bool CommandEncoderVk::prepare() {
                                                       src_stage,
                                                       dst_stage);
 
-                if (barrier.image != nullptr) {
+                if (barrier.image != VK_NULL_HANDLE) {
                     vkCmdPipelineBarrier(vk_command_buffer_,
                                          src_stage,
                                          dst_stage,
@@ -506,7 +506,7 @@ bool CommandEncoderVk::prepare() {
                                                       src_stage,
                                                       dst_stage);
 
-                if (barrier.image != nullptr) {
+                if (barrier.image != VK_NULL_HANDLE) {
                     texture_vk->set_layout(TextureLayout::TransferSrc);
 
                     vkCmdPipelineBarrier(vk_command_buffer_,
@@ -604,7 +604,7 @@ void CommandEncoderVk::add_barriers_for_descriptor_set(DescriptorSet *descriptor
                 throw std::runtime_error("Invalid descriptor type");
             }
 
-            if (barrier.image != nullptr) {
+            if (barrier.image != VK_NULL_HANDLE) {
                 image_barriers.push_back(barrier);
             }
         }
