@@ -1,0 +1,82 @@
+name: Format
+
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - ".clang-format"
+      - "pathfinder/**"
+      - "demo/**"
+      - "examples/**"
+      - "shader_generator/**"
+      - ".github/workflows/format.yml"
+  pull_request:
+    branches: [ "master" ]
+    paths:
+      - ".clang-format"
+      - "pathfinder/**"
+      - "demo/**"
+      - "examples/**"
+      - "shader_generator/**"
+      - ".github/workflows/format.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clang-format:
+    name: clang-format (changed files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format
+
+      - name: Check formatting of changed files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.event.after }}"
+          else
+            echo "Manual dispatch: skipping incremental diff check."
+            exit 0
+          fi
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "No valid base commit to diff against; skipping."
+            exit 0
+          fi
+
+          mapfile -t FILES < <(
+            git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$HEAD_SHA" -- \
+              'pathfinder/*' 'demo/*' 'examples/*' 'shader_generator/*' \
+              | grep -E '\.(c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|cu|cuh)$' || true
+          )
+
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No changed C/C++ files to check."
+            exit 0
+          fi
+
+          echo "Checking ${#FILES[@]} file(s):"
+          printf '  %s\n' "${FILES[@]}"
+          clang-format --dry-run --Werror "${FILES[@]}"
