@@ -11,7 +11,7 @@ constexpr int32_t WINDOW_WIDTH = 640;
 constexpr int32_t WINDOW_HEIGHT = 480;
 
 App* app;
-Blit* blit;
+Pathfinder::Blit* blit;
 
 void main_loop(void* p_swap_chain) {
     auto* swap_chain = static_cast<Pathfinder::SwapChain*>(p_swap_chain);
@@ -51,12 +51,12 @@ int main() {
     auto queue = window_builder->create_queue();
 
     // Create swap chains for windows.
-    auto swap_chain = window->get_swap_chain(device);
+    auto swap_chain = window->get_swap_chain(device, Pathfinder::PresentMode::Fifo);
 
     // Create app.
     app = new App(device, queue, window->get_physical_size(), {}, {});
 
-    blit = new Blit(device, queue, swap_chain->get_surface_format());
+    blit = new Pathfinder::Blit(device, queue, swap_chain->get_surface_format());
 
     {
         const auto dst_texture =

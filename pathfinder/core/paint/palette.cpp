@@ -479,9 +479,7 @@ void Palette::free_unused_images(PaintTextureManager &texture_manager, const std
     }
 }
 
-MergedPaletteInfo Palette::append_palette(const Palette &palette,
-                                          const Transform2 &transform,
-                                          const ColorU &modulate) {
+MergedPaletteInfo Palette::append_palette(const Palette &palette, const Transform2 &transform, const ColorU &modulate) {
     // Merge render targets.
     std::map<RenderTargetId, RenderTargetId> render_target_mapping;
     for (uint32_t old_render_target_index = 0; old_render_target_index < palette.render_targets_desc.size();
