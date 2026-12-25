@@ -20,7 +20,7 @@ option(PATHFINDER_FEATURE_CUDA "Build with CUDA support" OFF)
 option(PATHFINDER_FEATURE_AHB "Build with AHardwareBuffer support" OFF)
 
 # Identify Linux.
-if (UNIX AND NOT APPLE AND NOT ANDROID)
+if (UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(LINUX ON)
 endif ()
 
